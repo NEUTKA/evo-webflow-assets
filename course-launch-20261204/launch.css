@@ -1,0 +1,13 @@
+.evo-launch{--evo-blue:#2446c4;--evo-ink:#152947;--evo-paper:#f1f5fc;color:var(--evo-ink);font:16px/1.55 system-ui,sans-serif;max-width:1120px;margin:0 auto;padding:clamp(12px,3vw,32px)}
+.evo-launch h1,.evo-launch h2{color:inherit;line-height:1.08;letter-spacing:-.035em;margin:0 0 .55em}
+.evo-launch h1{font-size:clamp(2.3rem,6vw,4.8rem);max-width:18ch}.evo-launch h2{font-size:clamp(1.4rem,4vw,2.3rem)}
+.evo-launch section+section{margin-block-start:30px}.evo-launch .evo-hero{background:var(--evo-paper);padding:clamp(20px,5vw,65px);border-radius:21px;margin-block-end:20px}
+.evo-launch .primary,.evo-launch .secondary{display:inline-flex;align-items:center;justify-content:center;padding:12px 17px;min-height:44px;font:inherit;font-weight:700;border:1px solid var(--evo-blue);border-radius:9px;text-decoration:none;cursor:pointer}
+.evo-launch .primary{color:#fff;background:var(--evo-blue)}.evo-launch .secondary{color:var(--evo-blue);background:white}.evo-launch button:disabled{opacity:.65;cursor:wait}
+.evo-launch .evo-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px}
+.evo-launch .evo-cards a{background:var(--evo-paper);border:1px solid #cbdaf1;border-radius:14px;padding:17px;color:inherit;text-decoration:none;display:grid;gap:8px}
+.evo-launch .evo-cards strong{font-size:1.25rem}.evo-launch .evo-cards small,.evo-launch .evo-eyebrow{color:var(--evo-blue);font-weight:750}
+.evo-launch .evo-skills,.evo-launch .evo-steps{display:flex;flex-wrap:wrap;gap:1.1rem 2.3rem;padding-inline-start:1.3rem}.evo-launch video{width:100%;max-width:700px;border-radius:12px;background:#152947}
+.evo-launch iframe{display:block;width:100%;height:90dvh;min-height:440px;border:0;border-radius:12px;background:var(--evo-paper)}
+.evo-launch iframe.course-frame{margin-block-start:18px}.evo-launch .launch-tutor{border:1px solid #cbdaf1;border-radius:14px;width:min(600px,90vw);max-height:85dvh;overflow:auto;padding:18px}
+.evo-launch textarea{display:block;width:100%;min-height:80px;margin:8px 0;font:inherit}.evo-launch .evo-course-actions{display:flex;flex-wrap:wrap;gap:8px}.evo-launch .launch-reply{white-space:pre-wrap}

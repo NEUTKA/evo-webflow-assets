@@ -1,0 +1,361 @@
+(() => {
+  'use strict';
+  const script=document.currentScript;
+  const {evoLaunch:view,evoProduct}=script.dataset;
+  const base=new URL('.',script.src);
+  const root=document.createElement('section');
+  root.className='evo-launch';
+  script.before(root);
+  const style=document.createElement('link');
+  style.rel='stylesheet';style.href=new URL('launch.css',base);
+  document.head.append(style);
+
+  const products={
+    a1:['A1 Elementary','/a1-course-preview','Introduce yourself and start everyday conversations.'],
+    a2:['A2 Pre-Intermediate','/a2-course','Talk about routines, people and plans.'],
+    b1:['B1 Intermediate','/b1-course','Tell stories and express opinions in connected English.'],
+    b1plus:['B1+ Upper-Intermediate','/b1-upper-course','Ask clear questions and keep conversations going.'],
+    b2:['B2 Pre-Advanced','/b2-pre-advanced-course','Express nuance and connect ideas in longer conversations.'],
+    'self-study':['Self-study','/self-study-access','Use the materials library to practise at your own pace.'],
+  };
+  const placementPath='/find-your-level';
+  const checkoutPath='/pricing';
+  const accountPath='/personal-account';
+  const materialsPath='/listening-c1-advanced';
+  const pendingKey='evo.launch.placement.v1';
+  const paymentKey='evo.launch.checkout.v1';
+  const param=new URLSearchParams(location.search);
+  const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const attr=escape;
+  const route=product=>products[product]?.[1];
+  const item=product=>products[product]?.[0];
+  const money=product=>product==='self-study'?'10,900 AMD':'10,000 AMD';
+  const signIn=path=>`/login?tab=signup&next=${encodeURIComponent(path)}`;
+  const link=(path,label,kind='primary')=>`<a class="${kind}" href="${attr(path)}">${escape(label)}</a>`;
+  const button=(action,label,kind='primary')=>`<button type="button" class="${kind}" data-launch-action="${action}">${escape(label)}</button>`;
+  const priceCopy=product=>`${money(product)} once · Access for 90 days · 120 minutes of AI speaking practice`;
+  const read=(key,scope=localStorage)=>{try{return JSON.parse(scope.getItem(key));}catch{return null;}};
+  const save=(key,value,scope=localStorage)=>scope.setItem(key,JSON.stringify(value));
+  const status=value=>`<p role="status" class="evo-launch-status">${escape(value)}</p>`;
+  const pickLanguage=()=>{
+    try{return localStorage.getItem('evo_lesson_language')||'en';}catch{return 'en';}
+  };
+  const buildAsset=(name,format='text')=>fetch(new URL(name,base),{credentials:'omit'}).then(r=>{if(!r.ok)throw Error('asset_unavailable');return r[format]();});
+  async function client(){
+    for(let i=0;i<80;i++){
+      const current=[window.supabaseClient,window.evoSupabase,window.sb,window.supabase].find(c=>c?.auth?.getSession&&c?.functions?.invoke);
+      if(current)return current;
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    throw Error('account_service_unavailable');
+  }
+  async function invoke(client,name,body){
+    const response=await client.functions.invoke(name,{body});
+    if(response.error){
+      const details=await response.error.context?.json?.().catch(()=>null);
+      const error=Error(details?.error||'request_failed');
+      error.paymentId=details?.payment_id;
+      throw error;
+    }
+    return response.data;
+  }
+  const api=(c,product,action,fields={})=>invoke(c,'evo-course-launch',{product,action,...fields,language:pickLanguage()});
+  async function account(){
+    const c=await client();
+    const {data}=await c.auth.getSession();
+    return {c,signedIn:!!data?.session?.user&&!data.session.user.is_anonymous};
+  }
+  async function savedPlacement(c,product){
+    const current=read(pendingKey);
+    if(current?.product!==product)return;
+    const sent=await api(c,product,'placement',{answers:current.answers});
+    if(product==='self-study'&&sent.level!=='C1')throw Error('placement_incomplete');
+    localStorage.removeItem(pendingKey);
+  }
+  function errors(error){
+    return ({account_not_ready:'Confirm your email and complete your account setup, then try again.',
+      trial_not_eligible:'The 24-hour trial is available once for eligible new learners after a C1 result.',
+      placement_incomplete:'Please complete the placement check to continue.',
+      text_limit_reached:'You have used all the included replies.',
+      request_pending:'The tutor is still preparing your reply.',
+      voice_already_running:'End your other conversation before starting a new one.',
+      voice_limit_reached:'You have used all of your speaking time.',
+      voice_unavailable:'Voice practice is temporarily unavailable.',
+      course_not_available:'This lesson is currently unavailable.',
+      course_purchase_required:'Your access to this course has ended.'})[error.message]||'Please try again in a moment.';
+  }
+  function showError(error){
+    let p=root.querySelector('.evo-launch-status');
+    if(!p){p=document.createElement('p');p.className='evo-launch-status';p.setAttribute('role','status');root.append(p);}
+    p.textContent=errors(error);
+  }
+  function action(fn){
+    root.onclick=async event=>{
+      const selected=event.target.closest('button[data-launch-action]');
+      if(!selected||selected.disabled)return;
+      selected.disabled=true;
+      try{await fn(selected.dataset.launchAction);}catch(error){showError(error);}
+      finally{selected.disabled=false;}
+    };
+  }
+
+  function homepage(){
+    root.innerHTML=`<section class="evo-hero"><h1>Start speaking English in your first lesson</h1>
+      <p>Find your level, choose a course and try Lesson 1 free.</p>${link(placementPath,'Find your level')}</section>
+      <section><h2>Choose a course</h2><div class="evo-cards">${Object.entries(products).filter(([key])=>key!=='self-study').map(([,product])=>
+        `<a href="${attr(product[1])}"><strong>${escape(product[0])}</strong><span>${escape(product[2])}</span><small>First lesson free</small></a>`).join('')}</div></section>
+      <section><h2>How to start</h2><ol class="evo-steps"><li>Find your level</li><li>Try the first lesson</li><li>Unlock your course</li></ol></section>
+      <section><h2>Practise the skills you’ll use</h2><ul class="evo-skills"><li>Speaking</li><li>Grammar</li><li>Listening</li><li>Reading</li><li>Writing</li></ul>
+      <p>Select words for an instant translation and save them to your flashcards.</p></section>
+      <section><h2>See how the course works</h2><video controls preload="metadata" playsinline src="${attr(new URL('course-walkthrough.mp4',base))}"></video></section>
+      <section><h2>Prefer to study on your own?</h2><p>Use the Self-study materials library to practise at your own pace.</p>${link(route('self-study'),'Explore Self-study','secondary')}</section>`;
+  }
+
+  async function placement(){
+    const frame=document.createElement('iframe');
+    frame.title='Evo-English placement check';
+    frame.className='placement-frame';
+    frame.setAttribute('sandbox','allow-scripts allow-downloads');
+    const html=await buildAsset('placement.html');
+    frame.srcdoc=html.replaceAll('__EVO_ASSET_BASE__',base.href);
+    root.replaceChildren(frame);
+    window.addEventListener('message',event=>{
+      const d=event.data;
+      if(event.source!==frame.contentWindow||d?.type!=='evo-launch-placement'||!route(d.product)||!d.answers)return;
+      save(pendingKey,{product:d.product,answers:d.answers});
+      localStorage.setItem('evo_lesson_language',d.language||'en');
+      location.assign(route(d.product));
+    });
+  }
+
+  async function inflate(content){
+    const bytes=Uint8Array.from(atob(content),c=>c.charCodeAt(0));
+    return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  }
+  function tutor(c,product,question=''){
+    root.querySelector('.launch-tutor')?.remove();
+    const dialog=document.createElement('dialog');
+    dialog.className='launch-tutor';
+    dialog.innerHTML=`<form method="dialog"><button class="secondary">Close</button></form><h2>Ask the AI tutor</h2>
+      <label>Question<textarea maxlength="1600"></textarea></label>${button('ask','Ask tutor')}
+      <p class="evo-launch-status" aria-live="polite"></p><div class="launch-reply"></div>`;
+    root.append(dialog);
+    const field=dialog.querySelector('textarea'),submit=dialog.querySelector('[data-launch-action]');
+    const feedback=dialog.querySelector('.evo-launch-status');
+    const response=dialog.querySelector('.launch-reply');
+    field.value=question;
+    let requestId,lastPrompt;
+    submit.onclick=async event=>{
+      event.stopPropagation();
+      if(!field.value.trim())return;
+      submit.disabled=true;feedback.textContent='Preparing an explanation…';
+      const prompt=field.value.trim();
+      if(prompt!==lastPrompt){requestId=crypto.randomUUID();lastPrompt=prompt;}
+      try {
+        const data=await api(c,product,'text',{prompt,request_id:requestId});
+        response.textContent=data.answer;
+        feedback.textContent=`${data.text_remaining} text replies left`;
+      } catch(error){ feedback.textContent=errors(error); }
+      finally{ submit.disabled=false; }
+    };
+    dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+    dialog.showModal();
+  }
+
+  function speaking(c,product,onEnd=()=>{}){
+    if(root.querySelector('.launch-voice'))return;
+    const dialog=document.createElement('dialog');
+    dialog.className='launch-tutor launch-voice';
+    dialog.innerHTML=`<h2>Practise speaking</h2><p>Use your microphone to take turns with your English coach.</p>
+      <p class="evo-launch-status" aria-live="polite"></p><audio autoplay></audio>
+      <button class="primary" data-connect>Start conversation</button> <button class="secondary" data-close>End</button>`;
+    root.append(dialog);dialog.showModal();
+    const audio=dialog.querySelector('audio'),message=dialog.querySelector('.evo-launch-status');
+    const start=dialog.querySelector('[data-connect]');
+    let pc,mic,lease,timer,closed=false;
+    const closeMedia=()=>{clearInterval(timer);pc?.close();mic?.getTracks().forEach(track=>track.stop());audio.srcObject=null;};
+    const close=async()=>{
+      if(closed)return;
+      closed=true;closeMedia();dialog.remove();
+      if(lease)await api(c,product,'voice-end',{id:lease.id}).catch(()=>{});
+      onEnd();
+    };
+    dialog.querySelector('[data-close]').onclick=()=>void close();
+    dialog.oncancel=event=>{event.preventDefault();void close();};
+    window.addEventListener('pagehide',closeMedia,{once:true});
+    start.onclick=async()=>{
+      start.disabled=true;message.textContent='Connecting…';
+      try{
+        mic=await navigator.mediaDevices.getUserMedia({audio:true});
+        if(closed){closeMedia();return;}
+        pc=new RTCPeerConnection();
+        mic.getTracks().forEach(track=>pc.addTrack(track,mic));
+        pc.ontrack=event=>{audio.srcObject=event.streams[0]||new MediaStream([event.track]);void audio.play().catch(()=>{});};
+        pc.createDataChannel('oai-events');
+        const offer=await pc.createOffer();await pc.setLocalDescription(offer);
+        lease=await api(c,product,'voice-start',{sdp:offer.sdp});
+        if(closed){await api(c,product,'voice-end',{id:lease.id}).catch(()=>{});return;}
+        await pc.setRemoteDescription({type:'answer',sdp:lease.sdp});
+        const duration=Date.parse(lease.deadline)-Date.parse(lease.server_now);
+        const deadline=performance.now()+duration;
+        const tick=()=>{
+          const seconds=Math.ceil((deadline-performance.now())/1000);
+          if(seconds<=0){void close();return;}
+          message.textContent=`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')} remaining`;
+        };
+        tick();timer=setInterval(tick,250);
+      }catch(error){
+        closeMedia();if(lease)await api(c,product,'voice-end',{id:lease.id}).catch(()=>{});
+        lease=null;message.textContent=errors(error);start.disabled=false;
+      }
+    };
+  }
+
+  async function course(product){
+    if(!products[product]||product==='self-study')throw Error('invalid_product');
+    const [{c,signedIn},catalog]=await Promise.all([account(),buildAsset('catalog.json','json')]);
+    root.innerHTML=`<section class="evo-hero"><p class="evo-eyebrow">English course</p><h1>${item(product)}</h1>
+      <p>${escape(products[product][2])}</p><p>${priceCopy(product)}</p><div class="evo-course-actions"></div></section>
+      <details><summary>See the course outline</summary><ol>${catalog[product].topics.map(title=>`<li>${escape(title)}</li>`).join('')}</ol></details>`;
+    const actions=root.querySelector('.evo-course-actions');
+    if(!signedIn){actions.innerHTML=link(signIn(route(product)),'Try Lesson 1 free');return;}
+    await api(c,product,'onboard');
+    await savedPlacement(c,product);
+    let state=await api(c,product,'state');
+    const checkout=`${checkoutPath}?evo_product=${product}`;
+    function paint(){
+      actions.innerHTML=state.paid?button('full','Continue course')+
+        (state.voice_enabled&&state.voice_remaining>0?' '+button('voice','Practise with the AI coach','secondary'):''):
+        state.first_complete&&state.sales_enabled?link(checkout,'Unlock full course')+' '+button('first','Review Lesson 1','secondary'):
+        button('first','Try Lesson 1 free');
+    }
+    paint();
+    const frame=document.createElement('iframe');
+    const nonces=()=>crypto.randomUUID();
+    let nonce,playing;
+    const frameIds={a1:'evo-a1-course-preview-frame',a2:'evo-a2-course-preview-frame',b1:'evo-b1-course-preview-frame',b1plus:'evo-b1-upper-course-frame',b2:'evo-b2-pre-course-frame'};
+    frame.title=item(product);
+    frame.id=frameIds[product];
+    frame.allow='autoplay; microphone; fullscreen';
+    frame.className='course-frame';
+    async function lesson(paid){
+      if(!paid)state=await api(c,product,'first');
+      const data=await api(c,product,'document',{paid});
+      const html=await inflate(data.document);
+      nonce=nonces();playing=paid?'full':'first';
+      if(paid)frame.removeAttribute('sandbox');else frame.setAttribute('sandbox','allow-scripts');
+      frame.srcdoc=html.replaceAll('https://evoenglish.webflow.io/',location.origin+'/')
+        .replaceAll('__EVO_GUIDE_VIDEO__',new URL('course-walkthrough.mp4',base).href)
+        .replaceAll('__EVO_FIRST_LESSON_CREDIT__',String(Boolean(state.first_complete)))
+        .replace('__EVO_TRIAL_LANGUAGE__',JSON.stringify(pickLanguage())).replace('__EVO_TRIAL_TOKEN__',JSON.stringify(nonce))
+        .replace('__EVO_TRIAL_HELP_TOKEN__',JSON.stringify(nonce));
+      root.append(frame);
+      frame.scrollIntoView({block:'start'});
+    }
+    window.addEventListener('message',async event=>{
+      const d=event.data;
+      if(event.source!==frame.contentWindow||playing!=='first'||d?.token!==nonce)return;
+      if(d.type==='evo-first-lesson-help')tutor(c,product,typeof d.question==='string'?'Help me understand this exercise: '+d.question:'');
+      if(d.type==='evo-first-lesson-complete'&&d.level===products[product][0].split(' ')[0]){
+        try{
+          state=await api(c,product,'first',{complete:true});
+          frame.remove();playing=null;paint();actions.scrollIntoView({block:'center'});
+        }catch(error){showError(error);}
+      }
+    });
+    action(a=>{
+      if(a==='voice'){speaking(c,product,async()=>{state=await api(c,product,'state');paint();});return;}
+      return lesson(a==='full');
+    });
+    if(param.get('lesson')==='1'&&!state.paid&&!state.first_complete)await lesson(false);
+  }
+
+  async function selfStudy(accountEmbed=false){
+    const product='self-study';
+    const {c,signedIn}=await account();
+    if(!signedIn){
+      if(accountEmbed)return;
+      root.innerHTML=`<h1>Self-study</h1><p>${priceCopy(product)}</p>${link(placementPath,'Find your level')} ${link(signIn(route(product)),'Create an account','secondary')}`;
+      return;
+    }
+    if(!accountEmbed){await api(c,product,'onboard');await savedPlacement(c,product);}
+    let state=await api(c,product,'state');
+    function paint(){
+      const buttons=[];
+      if(state.can_activate)buttons.push(button('activate','Start 24-hour access'));
+      if(state.trial_active||state.paid)buttons.push(link(materialsPath,'Open C1 materials'));
+      if(state.trial_active&&state.text_remaining>0)buttons.push(button('text',`Ask AI · ${state.text_remaining} replies left`,'secondary'));
+      if(state.voice_enabled&&state.voice_remaining>0)buttons.push(button('voice',`Practise speaking · ${Math.ceil(state.voice_remaining/60)} min left`,'secondary'));
+      if(state.sales_enabled&&!state.paid)buttons.push(link(`${checkoutPath}?evo_product=self-study`,'Buy 90-day access','secondary'));
+      if(!buttons.length&&!accountEmbed)buttons.push(link(placementPath,'Find your level'));
+      if(accountEmbed&&!state.trial_activated&&!state.paid){root.replaceChildren();return;}
+      const date=state.ends_at?new Date(state.ends_at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):null;
+      root.innerHTML=`<section class="evo-hero"><h${accountEmbed?'2':'1'}>Self-study</h${accountEmbed?'2':'1'}>
+        <p>${state.paid||state.trial_active?`Access until ${escape(date)}`:state.trial_activated?'Your trial has ended. Your progress is saved.':state.can_activate?'24 hours of free access to materials.':'Independent English practice'}</p>
+        <p>${priceCopy(product)}</p><div class="evo-course-actions">${buttons.join(' ')}</div></section>`;
+    }
+    action(async a=>{
+      if(a==='activate'){await api(c,product,'activate');state=await api(c,product,'state');paint();}
+      if(a==='text')tutor(c,product);
+      if(a==='voice')speaking(c,product,async()=>{state=await api(c,product,'state');paint();});
+    });
+    paint();
+  }
+
+  async function checkout(){
+    const requested=param.get('evo_product');
+    const paymentId=param.get('payment_id');
+    const previous=read(paymentKey,sessionStorage);
+    if(!requested&&(!paymentId||previous?.id!==paymentId))return;
+    const product=requested||previous?.product;
+    if(!products[product])throw Error('invalid_product');
+    const {c,signedIn}=await account();
+    if(!signedIn){root.innerHTML=link(signIn(location.pathname+location.search),'Log in to continue');return;}
+    const state=await api(c,product,'state');
+    const urlOk=value=>{const u=new URL(value);return u.protocol==='https:'&&['epg.arca.am','payment.vtb.am','gatepaysecure.com'].includes(u.hostname)&&!u.username&&!u.password&&!u.port?u.href:null;};
+    const create=async provider=>{
+      const data=await invoke(c,'evo-create-one-time-checkout',{provider,plan_key:'evo_launch_'+product});
+      if(!data?.payment_id||!data.checkout_url||!urlOk(data.checkout_url))throw Error('checkout_unavailable');
+      save(paymentKey,{id:data.payment_id,product},sessionStorage);
+      location.assign(urlOk(data.checkout_url));
+    };
+    let current=paymentId||previous?.id, resume;
+    const verify=async()=>{
+      if(!current)return;
+      const result=await invoke(c,'evo-one-time-payment-status',{payment_id:current});
+      if(result.paid&&result.processed){
+        const access=await api(c,product,'state');
+        if(!access.paid)throw Error('course_purchase_required');
+        sessionStorage.removeItem(paymentKey);
+        root.innerHTML=`<h1>Payment confirmed</h1>${link(route(product),product==='self-study'?'Open Self-study':'Continue your course')}`;
+        return;
+      }
+      resume=result.can_resume&&result.checkout_url?urlOk(result.checkout_url):null;
+      if(result.status==='failed')sessionStorage.removeItem(paymentKey);
+      root.innerHTML=`<h1>${escape(item(product))}</h1>${status(result.status==='failed'?'Payment was not completed.':'Waiting for payment confirmation.')}
+        ${resume?link(resume,'Continue payment'):''} ${result.status==='failed'?link(`${checkoutPath}?evo_product=${product}`,'Try again'):button('verify','Check payment status','secondary')}`;
+    };
+    root.innerHTML=`<h1>${escape(item(product))}</h1><p>${priceCopy(product)}</p>
+      <p>One payment. Buy another period whenever you want to continue.</p>
+      ${state.sales_enabled&&(product==='self-study'||state.first_complete)?button('fastbank','Pay with ArCa, Visa or Mastercard')+' '+button('vtb','Pay with MIR','secondary'):status('Checkout will be available when this offer opens.')}
+      <p>${link('/contact','Support','text')} · ${link('/refund-cancellation','Refund and cancellation','text')}</p>`;
+    action(async a=>{
+      if(a==='verify'){await verify();return;}
+      try{await create(a);}catch(error){
+        if(!error.paymentId)throw error;
+        current=error.paymentId;save(paymentKey,{id:current,product},sessionStorage);await verify();
+      }
+    });
+    if(paymentId)await verify();
+  }
+
+  async function init(){
+    if(view==='home')homepage();
+    else if(view==='placement')await placement();
+    else if(view==='course')await course(evoProduct);
+    else if(view==='self-study')await selfStudy();
+    else if(view==='account')await selfStudy(true);
+    else if(view==='checkout')await checkout();
+  }
+  init().catch(showError);
+})();
