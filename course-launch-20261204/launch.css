@@ -9,5 +9,14 @@
 .evo-launch .evo-cards strong{font-size:1.25rem}.evo-launch .evo-cards small,.evo-launch .evo-eyebrow{color:var(--evo-blue);font-weight:750}
 .evo-launch .evo-skills,.evo-launch .evo-steps{display:flex;flex-wrap:wrap;gap:1.1rem 2.3rem;padding-inline-start:1.3rem}.evo-launch video{width:100%;max-width:700px;border-radius:12px;background:#152947}
 .evo-launch iframe{display:block;width:100%;height:90dvh;min-height:440px;border:0;border-radius:12px;background:var(--evo-paper)}
+.content-28-instructions-c1-advanced:has(.evo-launch--placement){padding:0}
+.section-29:has(.evo-launch--placement){box-sizing:border-box;width:100%;max-width:none;padding:0}
+.w-container:has(.evo-launch--placement){width:100%;max-width:none}
+.w-embed:has(>.evo-launch--placement){width:100%;min-width:0;align-self:stretch}
+.evo-launch--placement{box-sizing:border-box;width:100%;max-width:1160px;padding:clamp(8px,2vw,24px)}
+.evo-launch iframe.placement-frame{min-height:0;height:540px}
+.evo-launch .evo-price-details{margin-block:1rem;color:var(--evo-ink)}
+.evo-launch .evo-price-usd{display:block;font-size:clamp(1.75rem,4vw,2.3rem);line-height:1.15;color:var(--evo-blue)}
+.evo-launch .evo-price-details p{margin:4px 0}
 .evo-launch iframe.course-frame{margin-block-start:18px}.evo-launch .launch-tutor{border:1px solid #cbdaf1;border-radius:14px;width:min(600px,90vw);max-height:85dvh;overflow:auto;padding:18px}
 .evo-launch textarea{display:block;width:100%;min-height:80px;margin:8px 0;font:inherit}.evo-launch .evo-course-actions{display:flex;flex-wrap:wrap;gap:8px}.evo-launch .launch-reply{white-space:pre-wrap}

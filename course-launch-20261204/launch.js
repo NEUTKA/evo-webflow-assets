@@ -4,7 +4,7 @@
   const {evoLaunch:view,evoProduct}=script.dataset;
   const base=new URL('.',script.src);
   const root=document.createElement('section');
-  root.className='evo-launch';
+  root.className=view==='placement'?'evo-launch evo-launch--placement':'evo-launch';
   script.before(root);
   const style=document.createElement('link');
   style.rel='stylesheet';style.href=new URL('launch.css',base);
@@ -29,6 +29,8 @@
   const attr=escape;
   const route=product=>products[product]?.[1];
   const item=product=>products[product]?.[0];
+  const firstLesson=product=>route(product)+'?lesson=1';
+  const pricing=product=>`${checkoutPath}?evo_product=${product}`;
   const money=product=>product==='self-study'?'10,900 AMD':'10,000 AMD';
   const signIn=path=>`/login?tab=signup&next=${encodeURIComponent(path)}`;
   const link=(path,label,kind='primary')=>`<a class="${kind}" href="${attr(path)}">${escape(label)}</a>`;
@@ -41,6 +43,13 @@
     try{return localStorage.getItem('evo_lesson_language')||'en';}catch{return 'en';}
   };
   const buildAsset=(name,format='text')=>fetch(new URL(name,base),{credentials:'omit'}).then(r=>{if(!r.ok)throw Error('asset_unavailable');return r[format]();});
+  const courseQuote=product=>product==='self-study'?null:buildAsset('course-price.json','json').catch(()=>null);
+  function priceDetails(product,quote){
+    if(!quote||product==='self-study')return `<p>${priceCopy(product)}</p>`;
+    const usd=Math.round(quote.amd/quote.amdPerUsd);
+    return `<div class="evo-price-details"><strong class="evo-price-usd">≈ $${usd} USD</strong>
+      <p><strong>${money(product)}</strong> charged once</p><p>90 days of access · 120 minutes of AI speaking practice</p></div>`;
+  }
   async function client(){
     for(let i=0;i<80;i++){
       const current=[window.supabaseClient,window.evoSupabase,window.sb,window.supabase].find(c=>c?.auth?.getSession&&c?.functions?.invoke);
@@ -117,15 +126,28 @@
     frame.className='placement-frame';
     frame.setAttribute('sandbox','allow-scripts allow-downloads');
     const html=await buildAsset('placement.html');
-    frame.srcdoc=html.replaceAll('__EVO_ASSET_BASE__',base.href);
-    root.replaceChildren(frame);
     window.addEventListener('message',event=>{
       const d=event.data;
-      if(event.source!==frame.contentWindow||d?.type!=='evo-launch-placement'||!route(d.product)||!d.answers)return;
-      save(pendingKey,{product:d.product,answers:d.answers});
-      localStorage.setItem('evo_lesson_language',d.language||'en');
-      location.assign(route(d.product));
+      if(event.source!==frame.contentWindow)return;
+      if(d?.type==='evo-placement-size'){
+        if(Number.isFinite(d.height)&&d.height>0&&d.height<=12000)frame.style.height=Math.ceil(d.height)+'px';
+        return;
+      }
+      if(d?.type!=='evo-launch-placement'||!Object.hasOwn(products,d.product)||!d.answers)return;
+      const destination=d.product==='self-study'
+        ? (d.destination==='self-study'?route(d.product):null)
+        : ({buy:pricing(d.product),lesson:firstLesson(d.product)})[d.destination];
+      if(typeof destination!=='string')return;
+      try{
+        save(pendingKey,{product:d.product,answers:d.answers});
+        localStorage.setItem('evo_lesson_language',d.language||'en');
+      }catch(error){
+        if(d.product==='self-study'){showError(error);return;}
+      }
+      location.assign(destination);
     });
+    frame.srcdoc=html.replaceAll('__EVO_ASSET_BASE__',base.href);
+    root.replaceChildren(frame);
   }
 
   async function inflate(content){
@@ -213,20 +235,19 @@
 
   async function course(product){
     if(!products[product]||product==='self-study')throw Error('invalid_product');
-    const [{c,signedIn},catalog]=await Promise.all([account(),buildAsset('catalog.json','json')]);
+    const [{c,signedIn},catalog,quote]=await Promise.all([account(),buildAsset('catalog.json','json'),courseQuote(product)]);
     root.innerHTML=`<section class="evo-hero"><p class="evo-eyebrow">English course</p><h1>${item(product)}</h1>
-      <p>${escape(products[product][2])}</p><p>${priceCopy(product)}</p><div class="evo-course-actions"></div></section>
+      <p>${escape(products[product][2])}</p>${priceDetails(product,quote)}<div class="evo-course-actions"></div></section>
       <details><summary>See the course outline</summary><ol>${catalog[product].topics.map(title=>`<li>${escape(title)}</li>`).join('')}</ol></details>`;
     const actions=root.querySelector('.evo-course-actions');
-    if(!signedIn){actions.innerHTML=link(signIn(route(product)),'Try Lesson 1 free');return;}
+    if(!signedIn){actions.innerHTML=link(signIn(firstLesson(product)),'Try Lesson 1 free');return;}
     await api(c,product,'onboard');
     await savedPlacement(c,product);
     let state=await api(c,product,'state');
-    const checkout=`${checkoutPath}?evo_product=${product}`;
     function paint(){
       actions.innerHTML=state.paid?button('full','Continue course')+
         (state.voice_enabled&&state.voice_remaining>0?' '+button('voice','Practise with the AI coach','secondary'):''):
-        state.first_complete&&state.sales_enabled?link(checkout,'Unlock full course')+' '+button('first','Review Lesson 1','secondary'):
+        state.first_complete?link(pricing(product),'Buy course')+' '+button('first','Review Lesson 1','secondary'):
         button('first','Try Lesson 1 free');
     }
     paint();
@@ -324,10 +345,19 @@
     const previous=read(paymentKey,sessionStorage);
     if(!requested&&(!paymentId||previous?.id!==paymentId))return;
     const product=requested||previous?.product;
-    if(!products[product])throw Error('invalid_product');
+    if(!Object.hasOwn(products,product))throw Error('invalid_product');
+    const quote=await courseQuote(product);
+    root.innerHTML=`<h1>${escape(item(product))}</h1>${priceDetails(product,quote)}
+      <div class="evo-checkout-actions">${status('Checking availability…')}</div>
+      <p>${link('/contact-and-merchant-information','Support','text')} · ${link('/refund-cancellation-and-service-delivery','Refund and cancellation','text')}</p>`;
+    const actions=root.querySelector('.evo-checkout-actions');
     const {c,signedIn}=await account();
-    if(!signedIn){root.innerHTML=link(signIn(location.pathname+location.search),'Log in to continue');return;}
+    if(!signedIn){actions.innerHTML=link(signIn(location.pathname+location.search),'Log in to continue');return;}
     const state=await api(c,product,'state');
+    if(state.sales_enabled&&!state.registered){
+      const registration=await api(c,product,'onboard');
+      if(!registration.ok)throw Error('account_not_ready');
+    }
     const urlOk=value=>{const u=new URL(value);return u.protocol==='https:'&&['epg.arca.am','payment.vtb.am','gatepaysecure.com'].includes(u.hostname)&&!u.username&&!u.password&&!u.port?u.href:null;};
     const create=async provider=>{
       const data=await invoke(c,'evo-create-one-time-checkout',{provider,plan_key:'evo_launch_'+product});
@@ -335,7 +365,7 @@
       save(paymentKey,{id:data.payment_id,product},sessionStorage);
       location.assign(urlOk(data.checkout_url));
     };
-    let current=paymentId||previous?.id, resume;
+    let current=paymentId||(previous?.product===product?previous.id:null);
     const verify=async()=>{
       if(!current)return;
       const result=await invoke(c,'evo-one-time-payment-status',{payment_id:current});
@@ -346,15 +376,14 @@
         root.innerHTML=`<h1>Payment confirmed</h1>${link(route(product),product==='self-study'?'Open Self-study':'Continue your course')}`;
         return;
       }
-      resume=result.can_resume&&result.checkout_url?urlOk(result.checkout_url):null;
+      const resume=result.can_resume&&result.checkout_url?urlOk(result.checkout_url):null;
       if(result.status==='failed')sessionStorage.removeItem(paymentKey);
       root.innerHTML=`<h1>${escape(item(product))}</h1>${status(result.status==='failed'?'Payment was not completed.':'Waiting for payment confirmation.')}
-        ${resume?link(resume,'Continue payment'):''} ${result.status==='failed'?link(`${checkoutPath}?evo_product=${product}`,'Try again'):button('verify','Check payment status','secondary')}`;
+        ${resume?link(resume,'Continue payment'):''} ${result.status==='failed'?link(pricing(product),'Try again'):button('verify','Check payment status','secondary')}`;
     };
-    root.innerHTML=`<h1>${escape(item(product))}</h1><p>${priceCopy(product)}</p>
-      <p>One payment. Buy another period whenever you want to continue.</p>
-      ${state.sales_enabled&&(product==='self-study'||state.first_complete)?button('fastbank','Pay with ArCa, Visa or Mastercard')+' '+button('vtb','Pay with MIR','secondary'):status('Checkout will be available when this offer opens.')}
-      <p>${link('/contact-and-merchant-information','Support','text')} · ${link('/refund-cancellation-and-service-delivery','Refund and cancellation','text')}</p>`;
+    actions.innerHTML=state.sales_enabled
+      ?button('fastbank','Pay with ArCa, Visa or Mastercard')+' '+button('vtb','Pay with MIR','secondary')
+      :status('Checkout will be available when this offer opens.');
     action(async a=>{
       if(a==='verify'){await verify();return;}
       try{await create(a);}catch(error){
