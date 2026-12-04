@@ -1,8 +1,13 @@
 (() => {
   'use strict';
   const script=document.currentScript;
-  const {evoLaunch:view,evoProduct}=script.dataset;
-  const base=new URL('.',script.src);
+  const {evoLaunch,evoProduct}=script.dataset;
+  const scriptUrl=new URL(script.src);
+  const linkedCourse=scriptUrl.searchParams.get('course');
+  if(!evoLaunch&&!linkedCourse)return;
+  const view=evoLaunch||(linkedCourse==='self-study'?'self-study':'course');
+  const selectedProduct=evoLaunch?evoProduct:linkedCourse;
+  const base=new URL('.',scriptUrl);
   const root=document.createElement('section');
   root.className=view==='placement'?'evo-launch evo-launch--placement':'evo-launch';
   script.before(root);
@@ -234,7 +239,7 @@
   }
 
   async function course(product){
-    if(!products[product]||product==='self-study')throw Error('invalid_product');
+    if(!Object.hasOwn(products,product)||product==='self-study')throw Error('invalid_product');
     const [{c,signedIn},catalog,quote]=await Promise.all([account(),buildAsset('catalog.json','json'),courseQuote(product)]);
     root.innerHTML=`<section class="evo-hero"><p class="evo-eyebrow">English course</p><h1>${item(product)}</h1>
       <p>${escape(products[product][2])}</p>${priceDetails(product,quote)}<div class="evo-course-actions"></div></section>
@@ -397,7 +402,7 @@
   async function init(){
     if(view==='home')homepage();
     else if(view==='placement')await placement();
-    else if(view==='course')await course(evoProduct);
+    else if(view==='course')await course(selectedProduct);
     else if(view==='self-study')await selfStudy();
     else if(view==='account')await selfStudy(true);
     else if(view==='checkout')await checkout();
