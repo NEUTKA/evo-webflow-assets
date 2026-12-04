@@ -34,6 +34,7 @@
   const attr=escape;
   const route=product=>products[product]?.[1];
   const item=product=>products[product]?.[0];
+  const voiceTime=seconds=>`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
   const firstLesson=product=>route(product)+'?lesson=1';
   const pricing=product=>`${checkoutPath}?evo_product=${product}`;
   const money=product=>product==='self-study'?'10,900 AMD':'10,000 AMD';
@@ -355,16 +356,9 @@
         .replace('__EVO_TRIAL_LANGUAGE__',JSON.stringify(pickLanguage())).replace('__EVO_TRIAL_TOKEN__',JSON.stringify(nonce))
         .replace('__EVO_TRIAL_HELP_TOKEN__',JSON.stringify(nonce));
       if(paid){
+        window.__evoPaidCourse={product,frame};
         frame.addEventListener('load',()=>{
-          const inner=frame.contentWindow;
-          const open=(question,options)=>speaking(c,product,()=>{},options?.language,typeof question==='string'?question:'');
-          inner.openAssistant=open;
-          window.openAssistant=open;
-          inner.document.addEventListener('click',event=>{
-            if(!event.target.closest?.('.question-ai'))return;
-            event.preventDefault();event.stopImmediatePropagation();
-            open(event.target.closest('.question-ai').dataset.question,{language:inner.document.querySelector('#language-select')?.value});
-          },true);
+          frame.contentDocument.querySelector('main')?.setAttribute('data-evo-ai-context','');
         },{once:true});
         root.classList.add('evo-launch--paid-course');
         root.replaceChildren(frame);
@@ -407,7 +401,7 @@
     if(!accountEmbed){await api(c,product,'onboard');await savedPlacement(c,product);}
     let state=await api(c,product,'state'),expiryTimer;
     const courses=accountEmbed?await Promise.all(Object.keys(products).filter(key=>key!=='self-study').map(async key=>({key,...await api(c,key,'state')}))):[];
-    const courseLinks=courses.filter(s=>s.paid).map(s=>`<li>${link(route(s.key),item(s.key),'text')} · Paid · ${Math.ceil(s.voice_remaining/60)} min speaking left · access through ${escape(new Date(s.ends_at).toLocaleDateString())}</li>`);
+    const courseLinks=courses.filter(s=>s.paid).map(s=>`<li>${link(route(s.key),item(s.key),'text')} · Paid · ${voiceTime(s.voice_remaining)} speaking time left · access through ${escape(new Date(s.ends_at).toLocaleDateString())}</li>`);
     const myCourses=accountEmbed?`<section class="evo-hero"><h2>My courses</h2>${courseLinks.length?`<ul>${courseLinks.join('')}</ul>`:'<p>No active course purchases.</p>'}${link('/billing','Billing and payments','secondary')}</section>`:'';
     async function refresh(){state=await api(c,product,'state');paint();}
     function paint(){

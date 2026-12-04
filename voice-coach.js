@@ -23,6 +23,7 @@ if(!guestId){
 }
 
 let isRegistered=false,timeUnlimited=false,accessDenied=false,questionsUsed=0,questionsLeft=10,voiceSecondsLeft=0,voiceSecondsLimit=0;
+let courseProduct=null;
 const GREETING_KEY="evo_voice_greeted_v1";let greeted=false,shouldGreet=false,introSent=false,replyPendingSince=null;
 try{greeted=sessionStorage.getItem(GREETING_KEY)==="1"}catch{}
 let voiceSessionId=null,pc=null,dc=null,micStream=null,sessionActive=false,connectionStarting=false;
@@ -41,6 +42,10 @@ function formatTime(sec){sec=Math.max(0,Math.floor(Number(sec)||0));return Math.
 function updateUsage(){
   if(accessDenied)return;
   if(isRegistered&&timeUnlimited){usage.textContent="Unlimited voice practice";return}
+  if(courseProduct){
+    usage.textContent=courseProduct.replace('plus','+').toUpperCase()+' · '+formatTime(voiceSecondsLeft)+' left · '+formatTime(voiceSecondsLimit-voiceSecondsLeft)+' used';
+    return;
+  }
   if(isRegistered){
     usage.textContent=voiceSecondsLeft<=0?"Daily 30-minute voice limit reached":formatTime(voiceSecondsLeft)+" voice time left today";
   }else{
@@ -50,6 +55,7 @@ function updateUsage(){
   }
 }
 async function invokeVoice(body){
+  if(courseProduct&&body.action==="session")body={...body,course_product:courseProduct};
   const {data,error}=await sb.functions.invoke("assistant_voice",{body});
   if(!error)return data;
   let payload=null;
@@ -64,12 +70,12 @@ function lockGuest(show=true){
 }
 function lockDaily(show=true){
   voiceSecondsLeft=0;startBtn.disabled=true;voiceSel.disabled=true;levelSel.disabled=true;updateUsage();
-  setStatus("ready","Daily voice limit completed");if(show)dailyModal.hidden=false;
+  setStatus("ready",courseProduct?"Course voice limit reached":"Daily voice limit completed");if(show&&!courseProduct)dailyModal.hidden=false;
 }
 dailyClose.addEventListener("click",()=>dailyModal.hidden=true);
 
 function applyUsage(d){
-  if(d.registered!=null)isRegistered=!!d.registered;
+  if(d.registered!=null){isRegistered=!!d.registered;courseProduct=d.course_product||null;}
   if(d.time_unlimited!=null||!isRegistered)timeUnlimited=isRegistered&&d.time_unlimited===true;
   if(timeUnlimited){voiceSecondsLeft=Infinity;voiceSecondsLimit=Infinity}
   else{voiceSecondsLeft=Number(d.seconds_left??voiceSecondsLeft);voiceSecondsLimit=Number(d.seconds_limit??voiceSecondsLimit)}
@@ -84,6 +90,7 @@ async function loadStatus(){
   try{
     const d=await invokeVoice({action:"status",guest_id:guestId});applyUsage(d);
     if(!isRegistered&&(questionsLeft<=0||voiceSecondsLeft<=0)){lockGuest(false);return false}
+    if(courseProduct&&d.allowed===false&&voiceSecondsLeft>0){setStatus("ready","Course voice is currently unavailable");return false}
     if(isRegistered&&!timeUnlimited&&voiceSecondsLeft<=0){lockDaily(false);return false}
     return true;
   }catch(e){if(limitCode(e)==="SUBSCRIPTION_REQUIRED")requireSubscription();else{usage.textContent="Voice access could not be checked. Please try again.";setStatus("ready","Could not check access")}return false}
@@ -229,6 +236,7 @@ async function startVoice(){
     console.error("Voice start error:",e);const c=limitCode(e);
     if(isGuestLimit(c)){finishGuestLimit();return}
     if(c==="SUBSCRIPTION_REQUIRED"){requireSubscription();return}
+    if(c==="COURSE_VOICE_LIMIT_REACHED"){applyUsage(e.payload);finishDailyLimit();return}
     if(c==="REGISTERED_DAILY_TIME_LIMIT_REACHED"){finishDailyLimit();return}
     stopVoice();setStatus("ready","Could not connect");
   }

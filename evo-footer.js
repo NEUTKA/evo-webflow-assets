@@ -129,7 +129,7 @@
 /* Replaces the existing Talk to AI dialog. Uses the site's client and assistant_voice. */
 (function (global) {
   'use strict';
-  const VERSION = 'lesson-voice-6';
+  const VERSION = 'lesson-voice-7';
   const IDLE_TIMEOUT_MS = 10000;
   const REPLY_WAIT_TIMEOUT_MS = 30000;
   function install({client, track = () => {}, autoStart = true}) {
@@ -143,6 +143,7 @@
     let current = null, focused = null, selection = '', selectionLanguage = '', selectionRevision = 0, sequence = 0, lastContext = '', updateTimer = null;
     let state = {mode:'idle',user:0,ai:0}, orb = null, orbPending = null, destroyed = false;
     let registered = false, unlimited = false, secondsLeft = 0, questionsLeft = 0, locked = false, accessDenied = false;
+    let courseProduct=null,courseLimit=0;
     const greetingKey='evo_voice_greeted_v1';let greeted=false;
     try{greeted=sessionStorage.getItem(greetingKey)==='1';}catch{}
     const guestKey = 'evo_voice_guest_id_v2';
@@ -192,17 +193,35 @@
     const $=s=>panel.querySelector(s), voice=$('#ee-v-voice'), mainButton=$('.ee-v-main'), mute=$('.ee-v-mute'), audio=$('audio');
     function setStatus(mode,label){state.mode=mode;$('.ee-v-status').dataset.state=mode;$('.ee-v-status').textContent=label;}
     function error(text){$('.ee-v-error').textContent=text;$('.ee-v-error').hidden=!text;}
-    function context(){const ctx=contextAPI.collect(document,focused,selection);if(ctx && selection && selectionLanguage)ctx.language=selectionLanguage;return ctx;}
+    function context(){
+      const course=global.__evoPaidCourse;
+      const doc=course?.frame?.contentDocument || document;
+      const ctx=contextAPI.collect(doc,focused,selection);
+      if(ctx && course){
+        ctx.path=global.location.pathname;ctx.slug='course-'+course.product;ctx.level=course.product;
+        ctx.title=document.querySelector('[data-evo-ai-title]')?.getAttribute('data-evo-ai-title')||ctx.title;
+        ctx.language=doc.querySelector('#language-select')?.value||ctx.language;
+      }
+      if(ctx && selection && selectionLanguage)ctx.language=selectionLanguage;
+      return ctx;
+    }
     function format(sec){sec=Math.max(0,Math.floor(sec));return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');}
     function usage(){
       if(accessDenied){$('.ee-v-usage').textContent='Your free or paid access period has ended.';return;}
       if(unlimited){$('.ee-v-usage').textContent='Unlimited voice practice';return;}
+      if(courseProduct){
+        const remaining=current?.deadline ? Math.min(secondsLeft,Math.max(0,Math.ceil((current.deadline-Date.now())/1000))) : secondsLeft;
+        const used=Math.max(0,courseLimit-remaining);
+        $('.ee-v-usage').textContent=courseProduct.replace('plus','+').toUpperCase()+' · '+format(remaining)+' left · '+format(used)+' used';
+        return;
+      }
       const remaining=current?.deadline ? Math.max(0,(current.deadline-Date.now())/1000) : secondsLeft;
       $('.ee-v-usage').textContent=locked ? (registered?'Today’s voice limit is complete.':'Free voice practice is complete.') : registered?`${format(remaining)} left today`:`${questionsLeft} free questions · ${format(remaining)} left`;
     }
     function controls(){const running=!!current;voice.disabled=running;mainButton.textContent=running?'End conversation':'Start conversation';mainButton.disabled=locked;mute.disabled=!current?.active;}
     async function invoke(action,body={},signal){
-      const {data,error:failure}=await client.functions.invoke('assistant_voice',{body:{action,guest_id:guestId,...body},...(signal?{signal}: {})});
+      const product=global.__evoPaidCourse?.product || (action==='session'?courseProduct:null);
+      const {data,error:failure}=await client.functions.invoke('assistant_voice',{body:{action,guest_id:guestId,...body,...(product?{course_product:product}:{})},...(signal?{signal}: {})});
       if(failure || data?.error){
         let info=data;
         try{if(failure?.context)info=await failure.context.clone().json();}catch{}
@@ -218,12 +237,14 @@
     }
     function applyUsage(d,r){
       if(accessDenied){usage();controls();return;}
+      courseProduct=d.course_product || (d.registered!=null?null:courseProduct);
+      if(d.seconds_limit!=null && d.course_product)courseLimit=Number(d.seconds_limit);
       if(d.registered!=null)registered=!!d.registered;
       if(d.time_unlimited!=null || !registered)unlimited=registered && d.time_unlimited===true;
       if(d.seconds_left!=null)secondsLeft=Number(d.seconds_left || 0);
       if(unlimited)secondsLeft=Infinity;
       if(d.questions_left!=null)questionsLeft=Number(d.questions_left || 0);
-      locked=(!unlimited && secondsLeft<=0) || (!registered && questionsLeft<=0);$('.ee-v-limit').hidden=registered || !locked;
+      locked=(courseProduct && d.allowed===false) || (!unlimited && secondsLeft<=0) || (!registered && questionsLeft<=0);$('.ee-v-limit').hidden=registered || !locked;
       if(r)r.deadline=unlimited?Infinity:Date.now()+secondsLeft*1000;usage();controls();
     }
     function isCurrent(r){return current===r && !r.cancelled;}
@@ -256,7 +277,7 @@
     function limit(r){
       if(r && !isCurrent(r))return;
       stop('limit');locked=true;secondsLeft=0;$('.ee-v-limit').hidden=registered;
-      setStatus('idle',registered?'Daily voice limit reached':'Free voice limit reached');usage();controls();
+      setStatus('idle',courseProduct?'Course voice limit reached':registered?'Daily voice limit reached':'Free voice limit reached');usage();controls();
     }
     function analyser(r,stream,kind){
       try{
@@ -342,8 +363,13 @@
       let ctx=context();lastContext=contextAPI.updateText(ctx);
       $('.ee-v-lesson').textContent=ctx?`${(ctx.level||'').replace('plus','+').toUpperCase()} · ${ctx.title}`:'Your English Voice Coach';
       try{
+        const access=await invoke('status');if(!isCurrent(r))return;applyUsage(access);
+        if(locked){
+          stop('limit');
+          setStatus('idle',courseProduct && secondsLeft>0?'Course voice is currently unavailable':courseProduct?'Course voice limit reached':registered?'Daily voice limit reached':'Free voice limit reached');
+          return;
+        }
         if(!navigator.mediaDevices?.getUserMedia || !global.RTCPeerConnection)throw new Error('Voice is unavailable in this browser. Please use a current Chrome, Edge or Safari browser.');
-        const access=await invoke('status');if(!isCurrent(r))return;applyUsage(access,r);if(locked){limit(r);return;}
         if(ctx && access.lesson_context_supported!==true)throw new Error('The lesson assistant update is not ready yet. Please try again after the site update.');
         r.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
         if(!isCurrent(r)){r.stream.getTracks().forEach(t=>t.stop());return;}
@@ -1396,7 +1422,10 @@ function evoAllowStudentApps() {
                 const session = await client.auth.getSession();
                 if (session.error) throw new Error('Sign-in verification unavailable');
                 const user = session.data?.session?.user;
-                if (user && user.is_anonymous !== true) await window.EvoDashboardAccess.ensure();
+                if (user && user.is_anonymous !== true) {
+                    const result=await client.functions.invoke('assistant_voice',{body:{action:'status'}});
+                    if(result.error||!result.data?.registered)await window.EvoDashboardAccess.ensure();
+                }
                 evoRevealPage();
                 return true;
             } catch (error) {
@@ -4063,7 +4092,7 @@ function evoAllowStudentApps() {
 
             initAuthUIToggleAndLogout();
             if (window.EvoBillingUI) window.EvoBillingUI.mount();
-            if (evoIsProtectedPath(window.location.pathname) && evoNormalizePath(window.location.pathname)!=='/personal-account' && !window.location.pathname.startsWith('/billing')) {
+            if (evoIsProtectedPath(window.location.pathname) && !['/personal-account','/ai-chat-assistant'].includes(evoNormalizePath(window.location.pathname)) && !window.location.pathname.startsWith('/billing')) {
                 const next = window.__evoCurrentAccess?.next_check_at;
                 if (next) setTimeout(() => location.reload(), Math.min(2147483647, Math.max(1000, Date.parse(next) - Date.parse(window.__evoCurrentAccess.server_now) + 100)));
                 window.addEventListener('focus', async () => {
