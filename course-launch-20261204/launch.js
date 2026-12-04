@@ -9,8 +9,15 @@
   const selectedProduct=evoLaunch?evoProduct:linkedCourse;
   const base=new URL('.',scriptUrl);
   const root=document.createElement('section');
-  root.className=view==='placement'?'evo-launch evo-launch--placement':'evo-launch';
-  script.before(root);
+  root.className=view==='placement'?'evo-launch evo-launch--placement':view==='account'?'card evo-account-courses':'evo-launch';
+  if(view==='account'){
+    root.hidden=true;
+    const settings=script.closest('.w-tab-pane')?.querySelector('.ms-cp');
+    if(settings){
+      const support=settings.querySelector('[aria-label="Account support"]');
+      settings.insertBefore(root,support);
+    }
+  }else script.before(root);
   const style=document.createElement('link');
   style.rel='stylesheet';style.href=new URL('launch.css',base);
   document.head.append(style);
@@ -35,6 +42,7 @@
   const route=product=>products[product]?.[1];
   const item=product=>products[product]?.[0];
   const voiceTime=seconds=>`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
+  const courseProducts=Object.keys(products).filter(key=>key!=='self-study');
   const firstLesson=product=>route(product)+'?lesson=1';
   const pricing=product=>`${checkoutPath}?evo_product=${product}`;
   const money=product=>product==='self-study'?'10,900 AMD':'10,000 AMD';
@@ -358,7 +366,29 @@
       if(paid){
         window.__evoPaidCourse={product,frame};
         frame.addEventListener('load',()=>{
-          frame.contentDocument.querySelector('main')?.setAttribute('data-evo-ai-context','');
+          const doc=frame.contentDocument;
+          const main=doc.querySelector('main');
+          if(!main)return;
+          main.setAttribute('data-evo-ai-context','');
+          const addTheoryButton=()=>{
+            const theory=main.querySelector('.intro-examples,.theory-text');
+            if(!theory||theory.closest('.question-heading'))return;
+            const row=doc.createElement('div');
+            row.className='question-heading';
+            const help=doc.createElement('button');
+            help.type='button';
+            help.className='question-ai';
+            help.lang='en';
+            help.textContent='Talk to AI';
+            help.setAttribute('aria-haspopup','dialog');
+            help.onclick=()=>window.__evoLessonVoice?.open(theory.textContent.trim(),{language:doc.querySelector('#language-select')?.value});
+            theory.replaceWith(row);
+            row.append(theory,help);
+          };
+          addTheoryButton();
+          const observer=new MutationObserver(addTheoryButton);
+          observer.observe(main,{childList:true,subtree:true});
+          frame.contentWindow.addEventListener('pagehide',()=>observer.disconnect(),{once:true});
         },{once:true});
         root.classList.add('evo-launch--paid-course');
         root.replaceChildren(frame);
@@ -390,19 +420,28 @@
     if(param.get('lesson')==='1'&&!state.paid&&!state.first_complete)await lesson(false);
   }
 
-  async function selfStudy(accountEmbed=false){
+  async function myCourses(){
+    if(!root.isConnected)return;
+    const {c,signedIn}=await account();
+    if(!signedIn)return;
+    const courses=await Promise.all(courseProducts.map(async key=>({key,...await api(c,key,'state')})));
+    const rows=courses.filter(course=>course.paid).map(course=>{
+      const until=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeZone:'Asia/Yerevan'}).format(new Date(course.ends_at));
+      return `<li><div><strong>${escape(item(course.key))}</strong><p>Paid · Access through ${escape(until)} · ${voiceTime(course.voice_remaining)} speaking time left</p></div>${link(route(course.key),'Continue course')}</li>`;
+    }).join('');
+    root.innerHTML=`<h2>My courses</h2>${rows?`<ul>${rows}</ul>`:''}${link('/billing','Billing and payments','evo-account-billing')}`;
+    root.hidden=false;
+  }
+
+  async function selfStudy(){
     const product='self-study';
     const {c,signedIn}=await account();
     if(!signedIn){
-      if(accountEmbed)return;
       root.innerHTML=`<h1>Self-study</h1><p>${priceCopy(product)}</p>${link(placementPath,'Find your level')} ${link(signIn(route(product)),'Create an account','secondary')}`;
       return;
     }
-    if(!accountEmbed){await api(c,product,'onboard');await savedPlacement(c,product);}
+    await api(c,product,'onboard');await savedPlacement(c,product);
     let state=await api(c,product,'state'),expiryTimer;
-    const courses=accountEmbed?await Promise.all(Object.keys(products).filter(key=>key!=='self-study').map(async key=>({key,...await api(c,key,'state')}))):[];
-    const courseLinks=courses.filter(s=>s.paid).map(s=>`<li>${link(route(s.key),item(s.key),'text')} · Paid · ${voiceTime(s.voice_remaining)} speaking time left · access through ${escape(new Date(s.ends_at).toLocaleDateString())}</li>`);
-    const myCourses=accountEmbed?`<section class="evo-hero"><h2>My courses</h2>${courseLinks.length?`<ul>${courseLinks.join('')}</ul>`:'<p>No active course purchases.</p>'}${link('/billing','Billing and payments','secondary')}</section>`:'';
     async function refresh(){state=await api(c,product,'state');paint();}
     function paint(){
       clearTimeout(expiryTimer);
@@ -416,14 +455,13 @@
       if(state.trial_active&&state.text_remaining>0)buttons.push(button('text',`Ask AI · ${state.text_remaining} replies left`,'secondary'));
       if(state.voice_enabled&&state.voice_remaining>0)buttons.push(button('voice',`Practise speaking · ${Math.ceil(state.voice_remaining/60)} min left`,'secondary'));
       if(state.sales_enabled&&!state.paid)buttons.push(link(`${checkoutPath}?evo_product=self-study`,'Buy 90-day access','secondary'));
-      if(!buttons.length&&!accountEmbed)buttons.push(link(placementPath,'Find your level'));
-      if(accountEmbed&&!state.trial_activated&&!state.paid){root.innerHTML=myCourses;return;}
+      if(!buttons.length)buttons.push(link(placementPath,'Find your level'));
       const date=state.ends_at?new Date(state.ends_at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):null;
-      const libraryNotice=!accountEmbed&&param.get('reason')==='library_locked'&&!state.paid&&!state.trial_active
+      const libraryNotice=param.get('reason')==='library_locked'&&!state.paid&&!state.trial_active
         ?'<p>The materials library requires separate Self-study access. Your purchased courses are available in your personal account.</p>':'';
-      root.innerHTML=`<section class="evo-hero"><h${accountEmbed?'2':'1'}>Self-study</h${accountEmbed?'2':'1'}>${libraryNotice}
+      root.innerHTML=`<section class="evo-hero"><h1>Self-study</h1>${libraryNotice}
         <p>${state.paid||state.trial_active?`Access until ${escape(date)}`:state.trial_activated?'Your trial has ended. Your progress is saved.':state.can_activate?'24 hours of free access to materials.':'Independent English practice'}</p>
-        <p>${priceCopy(product)}</p><div class="evo-course-actions">${buttons.join(' ')}</div></section>${myCourses}`;
+        <p>${priceCopy(product)}</p><div class="evo-course-actions">${buttons.join(' ')}</div></section>`;
     }
     action(async a=>{
       if(a==='activate'){await api(c,product,'activate');await refresh();}
@@ -493,7 +531,7 @@
     else if(view==='placement')await placement();
     else if(view==='course')await course(selectedProduct);
     else if(view==='self-study')await selfStudy();
-    else if(view==='account')await selfStudy(true);
+    else if(view==='account')await myCourses();
     else if(view==='checkout')await checkout();
   }
   init().catch(showError);
