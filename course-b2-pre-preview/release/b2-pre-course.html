@@ -607,7 +607,56 @@ root.EvoIntegratedCourseSync={create};
 })(globalThis);
 
 </script>
-<script>
+<script>(function(root){
+  'use strict';
+  // Comparisons tolerate spacing introduced by copying the displayed text.
+  const normalize=text=>typeof text==='string'?text.normalize('NFC').trim().replace(/\s+/gu,' '):'';
+  function matches(text,review){
+    const submitted=normalize(text);
+    return !!submitted&&review?.feedback?.accepted_model!==true
+      &&submitted===normalize(review?.feedback?.improved_version);
+  }
+
+  function accepted(text,locale){
+    const message=locale==='ru'?'Ответ совпадает с предложенным вариантом. Задание зачтено.':'Your answer matches the suggested version. Task complete.';
+    const rating={rating:'good',feedback:message};
+    return {
+      accepted_model:true,overall_rating:'good',positive:message,corrections:[],
+      task_completion:rating,grammar:rating,vocabulary:rating,clarity:rating,
+      improved_version:text,next_step:''
+    };
+  }
+
+  function splitReplies(model,count){
+    if(typeof model!=='string')return null;
+    const replies=[];
+    for(const line of model.split(/\r?\n/)){
+      const trimmed=line.trim();
+      if(!trimmed||/^ALEX\s*:/i.test(trimmed))continue;
+      const learner=trimmed.match(/^(?:LEARNER|YOU|REPLY|TURN)(?:\s+(\d+))?\s*:\s*(.+)$/i);
+      const numbered=trimmed.match(/^(\d+)[.)]\s+(.+)$/);
+      const row=learner||numbered;
+      if(!row||(row[1]&&Number(row[1])!==replies.length+1)||!row[2].trim()||row[2].trim().length>1500)return null;
+      replies.push(row[2].trim());
+    }
+    return replies.length===count?replies:null;
+  }
+
+  function dialogue(replies,review){
+    if(!Array.isArray(replies)||review?.feedback?.accepted_model===true)return null;
+    const model=review?.feedback?.improved_version;
+    const normalizedModel=normalize(model);
+    if(!normalizedModel)return null;
+    if(normalize(replies.join('\n'))===normalizedModel&&replies.every(reply=>normalize(reply)))return replies;
+    const modelReplies=splitReplies(model,replies.length);
+    if(!modelReplies)return null;
+    if(replies.some(reply=>normalize(reply)===normalizedModel)
+      ||replies.every((reply,i)=>normalize(reply)===normalize(modelReplies[i])))return modelReplies;
+    return null;
+  }
+  root.EvoCourseAIExample={matches,accepted,dialogue,splitReplies};
+})(globalThis);
+
 (()=>{'use strict';
 const B=B2_BANK,E=B2_ENGINE,KEY='evo.course.b2.pre.v1',main=document.getElementById('main');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -727,13 +776,40 @@ function conversationScreen(){const c=conversation(),t=l().conversation[c.turn],
 
 const reviewKey=(kind,n=state.current)=>`${kind}-${n}`;
 function validReview(kind,n=state.current){const r=state.aiReviews[reviewKey(kind,n)];return r&&r.text===answerText(kind,n).trim()?r:null;}
-function reviewBody(r){const f=r.feedback,rating={good:'Good work',almost:'Almost there',needs_work:'Keep practising'};if(aiTab==='corrections')return f.corrections.length?f.corrections.map(c=>`<article class="ai-correction"><div class="small">Your words</div><p>${esc(c.original)}</p><div class="small">Suggested correction</div><p><strong>${esc(c.correction)}</strong></p><p class="small">${esc(c.explanation)}</p></article>`).join(''):'<p>No important corrections were suggested.</p>';if(aiTab==='version')return `<p class="small">AI suggestion — compare it with your answer.</p><div class="ai-version">${esc(f.improved_version)}</div>`;return `<h2>${rating[f.overall_rating]}</h2><p>${esc(f.positive)}</p>${['task_completion','grammar','vocabulary','clarity'].map(key=>`<div class="ai-rubric"><strong>${({task_completion:'Task',grammar:'Grammar',vocabulary:'Vocabulary',clarity:'Clarity'})[key]}</strong><span>${esc(f[key].feedback)}</span></div>`).join('')}<div class="ai-next"><strong>Try next</strong><p>${esc(f.next_step)}</p></div>`;}
+function matchingExample(kind,n,text){
+  const review=state.aiReviews[reviewKey(kind,n)];
+  if(kind==='speaking'){
+    const lesson=B.lessons.find(item=>item.n===n);
+    if(!lesson?.conversation)return null;
+    const current=lesson.conversation.map((_,index)=>conversation(n).replies[index]||'');
+    const replies=EvoCourseAIExample.dialogue(current,review);
+    return replies?{review,replies}:null;
+  }
+  return EvoCourseAIExample.matches(text,review)?{review}:null;
+}
+function applyExample(kind,n,text){
+  const match=matchingExample(kind,n,text);
+  if(!match)return false;
+  if(match.replies){
+    conversation(n).replies=match.replies;
+    conversation(n).turn=match.replies.length-1;
+    text=answerText(kind,n).trim();
+  }
+  state.aiReviews[reviewKey(kind,n)]={text,feedback:EvoCourseAIExample.accepted(match.review.feedback.improved_version),at:Date.now()};
+  aiError='';step=2;aiTab='summary';render();
+  return true;
+}
+function reviewBody(r){if(r.feedback.accepted_model)return `<p role="status">${esc(r.feedback.positive)}</p>`;const f=r.feedback,rating={good:'Good work',almost:'Almost there',needs_work:'Keep practising'};if(aiTab==='corrections')return f.corrections.length?f.corrections.map(c=>`<article class="ai-correction"><div class="small">Your words</div><p>${esc(c.original)}</p><div class="small">Suggested correction</div><p><strong>${esc(c.correction)}</strong></p><p class="small">${esc(c.explanation)}</p></article>`).join(''):'<p>No important corrections were suggested.</p>';if(aiTab==='version')return `<p class="small">AI suggestion — compare it with your answer.</p><div class="ai-version">${esc(f.improved_version)}</div>`;return `<h2>${rating[f.overall_rating]}</h2><p>${esc(f.positive)}</p>${['task_completion','grammar','vocabulary','clarity'].map(key=>`<div class="ai-rubric"><strong>${({task_completion:'Task',grammar:'Grammar',vocabulary:'Vocabulary',clarity:'Clarity'})[key]}</strong><span>${esc(f[key].feedback)}</span></div>`).join('')}<div class="ai-next"><strong>Try next</strong><p>${esc(f.next_step)}</p></div>`;}
 function production(kind){const isWrite=kind==='writing',r=validReview(kind);if(step>2)step=r?2:1;if(step===2&&!r)step=1;
 if(step===0)return frame(names[kind],1,3,`<span class="pill">${isWrite?'✍ WRITING':'🎙 SPEAKING'}</span><h1>${isWrite?'Your writing task':'Your speaking turn'}</h1><div class="production-brief">${esc(isWrite?l().writing:l().speaking)}</div><p class="small">${isWrite?(l().writingGuidance||'Aim for about 100–150 words. Use the task details and two or three natural linking expressions.'):'Practise four turns with a scripted partner. Speak aloud and record each reply, or type it. Then review the conversation with AI.'}</p>${isWrite?`<details class="production-task model-message"><summary>See a model message</summary><p>${esc(l().writingModel)}</p></details>`:''}${aiError?`<p class="ai-error" role="alert">${esc(aiError)}</p>`:''}`,phaseFooter(isWrite?'Write your answer':'Your spoken answer'),'production-card');
 if(!isWrite&&step===1)return conversationScreen();
 if(step===1){const text=answerStore(kind)[l().n]||'';return frame(names[kind],2,3,`<span class="pill">${isWrite?'YOUR TEXT':'YOUR SPOKEN ANSWER'}</span><h1>${isWrite?'Write in your own words.':'Check your transcript.'}</h1><details class="production-task"><summary>Task</summary><p>${esc(isWrite?l().writing:l().speaking)}</p></details><label class="sr-only" for="draft">${isWrite?'Your writing answer':'Your spoken answer transcript'}</label><textarea class="draft-input" id="draft" maxlength="6000" ${aiBusy?'readonly':''} placeholder="${isWrite?'Write your answer in English…':'Paste, transcribe or type what you said…'}">${esc(text)}</textarea><p class="word-count" id="word-count">${count(text)} words · saved on this device</p><p class="small">${isWrite?'Analyse sends this text to AI for feedback.':'Correct recognition errors before analysing. AI checks the words, not pronunciation.'}</p>${aiError?`<p class="ai-error" role="alert">${esc(aiError)}</p>`:''}`,footer(`<div class="production-back">${btn('Back','back','quiet')}${btn('Save & continue','save-production','quiet',aiBusy?'disabled':'')}</div>`,btn(aiBusy?'Checking…':r?'View AI review':'Analyse with AI',r?'show-ai':'analyse','primary',aiBusy?'disabled':'')),'production-card');}
 return frame(isWrite?names[kind]:'SPEAKING REVIEW',isWrite?3:5,isWrite?3:5,`<span class="pill">AI REVIEW</span><h1>Improve your answer.</h1><div class="ai-tabs" role="group" aria-label="AI feedback section">${[['summary','Summary'],['corrections','Corrections'],['version','Improved text']].map(([id,label])=>btn(label,'ai-tab',aiTab===id?'active':'',`data-tab="${id}" aria-pressed="${aiTab===id}"`)).join('')}</div><section class="ai-review-scroll" tabindex="0" aria-label="AI feedback">${reviewBody(r)}</section><p class="small">${r.feedback.task_completion.rating==='needs_work'?'Complete the missing task points, then analyse again.':isWrite?'Try one suggested improvement, or continue if your message meets the task.':'Feedback checks your replies and responses to Alex, not pronunciation.'}</p>`,footer(btn('Edit answer','edit-ai','quiet'),btn(isWrite?'Continue to speaking':'Finish lesson','next')),'ai-review-card');}
-async function analyseAnswer(){if(aiBusy)return;const kind=state.phase,n=l().n,text=answerText(kind).trim();if(!text||kind==='speaking'&&!conversationComplete()){announce('Complete your replies before requesting feedback.');return;}if(validReview(kind)){step=2;aiTab='summary';render();return;}aiBusy=reviewKey(kind,n);aiError='';render(false);try{const result=await B2_AI.review(l(),kind,text);if(answerText(kind,n).trim()===text){state.aiReviews[reviewKey(kind,n)]={text,feedback:result,at:Date.now()};if(view==='lesson'&&state.current===n&&state.phase===kind){step=2;aiTab='summary';}}}catch(e){if(state.current===n&&state.phase===kind)aiError=e.message||'AI feedback is unavailable. Please try again.';}finally{aiBusy=null;save();if(view==='lesson'&&state.current===n&&state.phase===kind)render(false);}}
+async function analyseAnswer(){if(aiBusy)return;const kind=state.phase,n=l().n,text=answerText(kind).trim();if(applyExample(kind,n,text))return;if(!text||kind==='speaking'&&!conversationComplete()){announce('Complete your replies before requesting feedback.');return;}if(validReview(kind)){step=2;aiTab='summary';render();return;}aiBusy=reviewKey(kind,n);aiError='';render(false);try{const lesson=l();
+    const context=kind==='speaking'?{...lesson,reviewRequirements:[...(lesson.reviewRequirements||[]),
+      'For improved_version, give one line per learner reply in order, labelled LEARNER 1:, LEARNER 2:, and so on. Give only the learner replies. Do not include Alex, explanations, or headings.'
+    ]}:lesson;
+    const result=await B2_AI.review(context,kind,text);if(answerText(kind,n).trim()===text){state.aiReviews[reviewKey(kind,n)]={text,feedback:result,at:Date.now()};if(view==='lesson'&&state.current===n&&state.phase===kind){step=2;aiTab='summary';}}}catch(e){if(state.current===n&&state.phase===kind)aiError=e.message||'AI feedback is unavailable. Please try again.';}finally{aiBusy=null;save();if(view==='lesson'&&state.current===n&&state.phase===kind)render(false);}}
 async function transcribeAnswer(){if(view==='checkpoint'){await cpTranscribe();return;}if(aiBusy||!recordBlob||recordLesson!==l().n)return;const n=l().n,turn=conversation().turn,blob=recordBlob;aiBusy='transcribe';aiError='';render(false);try{const text=await B2_AI.transcribe(blob);if(state.current===n&&conversation().turn===turn){conversation().replies[turn]=text;}}catch(e){if(state.current===n)aiError=e.message||'Transcription failed.';}finally{aiBusy=null;save();if(view==='lesson'&&state.current===n&&state.phase==='speaking')render(false);}}
 
 function lessonProgress(lesson){if(lesson.type==='checkpoint')return cpProgress(lesson);
@@ -822,7 +898,7 @@ function recordingTarget(){if(view==='checkpoint'&&cpAttempt()?.phase==='speakin
 function sameRecordingTarget(target){const now=recordingTarget();return !!now&&now.mode===target.mode&&now.n===target.n&&now.turn===target.turn;}
 
 function bind(){main.querySelectorAll('[data-action]').forEach(el=>el.onclick=()=>act(el.dataset.action,el.dataset));main.querySelectorAll('input[type="radio"]').forEach(el=>el.onchange=()=>{if(view==='exam')examDraft[el.name]=el.value;else state.taskDrafts[el.name]=el.value;save();});const input=document.getElementById('answer');if(input)input.oninput=()=>{const q=getCurrentQuestion();if(view==='exam')examDraft[q.id]=input.value;else state.taskDrafts[q.id]=input.value;save();};if(input)input.onkeydown=e=>{if(e.key==='Enter')view==='exam'?act('exam-next',{}):check();};const reply=document.getElementById('turn-reply');if(reply)reply.oninput=()=>{conversation().replies[conversation().turn]=reply.value;aiError='';save();const next=main.querySelector('[data-action="turn-next"]');if(next)next.disabled=!reply.value.trim()||!!aiBusy||!!recorder;};const draft=document.getElementById('draft');if(draft)draft.oninput=()=>{answerStore(state.phase)[l().n]=draft.value;aiError='';document.getElementById('word-count').textContent=`${count(draft.value)} words · saved on this device`;save();};const speed=document.getElementById('speed');if(speed)speed.onchange=()=>{main.querySelector('audio').playbackRate=+speed.value;};bindCheckpoint();}
-function act(action,d){if(action.startsWith('cp-')){checkpointAct(action,d);return;}checkpointHelp(action,d);switch(action){case'turn-next':if(!aiBusy&&!recorder&&conversation().replies[conversation().turn]?.trim()){if(conversation().turn<l().conversation.length-1){clearTurnRecording();conversation().turn++;render();}else analyseAnswer();}break;case'turn-back':if(!aiBusy){clearTurnRecording();conversation().turn=Math.max(0,conversation().turn-1);render();}break;case'word-bank':{const q=getCurrentQuestion();if(q){wordBankNumber=questionOwner(q).n;state.hints ||= {};state.hints[q.id]=true;}}wordBankReturn=view;navigate('word-bank');break;case'word-bank-exit':navigate(wordBankReturn);break;case'save-production':if(!aiBusy){state.skippedReviews[reviewKey(state.phase)]=true;nextPhase();}break;case'analyse':analyseAnswer();break;case'transcribe':transcribeAnswer();break;case'show-ai':if(validReview(state.phase)){step=2;aiTab='summary';render();}break;case'ai-tab':if(['summary','corrections','version'].includes(d.tab)){aiTab=d.tab;render(false);}break;case'edit-ai':step=1;aiError='';render();break;case'hint':{const q=getCurrentQuestion();hintOpen=!hintOpen;if(hintOpen){state.hints ||= {};state.hints[q.id]=true;}render(false);break;}case'words':reviewDeck=E.shuffle(allQuestions.filter(q=>q.id.startsWith('v')),Date.now()%100000).slice(0,5);reviewIndex=0;navigate('review');break;case'map':navigate('map');break;case'lesson':startLesson(+d.n);break;case'resume':openNext(true);break;case'next-lesson':openNext(false);break;case'stage':if(!phases.includes(d.phase))break;if(d.n&&B.lessons.some(x=>x.n===+d.n))state.current=+d.n;state.phase=d.phase;step=0;navigate('lesson');break;case'next':forward();break;case'back':back();break;case'check':check();break;case'retry':feedback=null;render();break;case'token':(arrangements[getCurrentQuestion().id]||=[]).push(+d.i);render(false);break;case'remove-token':{const id=getCurrentQuestion().id;arrangements[id]=arrangements[id].filter(i=>i!==+d.i);render(false);break;}case'move':{const id=getCurrentQuestion().id,a=arrangements[id],i=+d.i,j=i+(+d.dir);[a[i],a[j]]=[a[j],a[i]];render(false);break;}case'transcript':if(toggleListeningTranscript())break;state.transcriptSeen ||= {};state.transcriptSeen[l().n]=true;transcriptNumber=l().audioNumber;transcriptIndex=0;transcriptReturn='lesson';navigate('transcript');break;case'transcript-next':transcriptIndex++;render();break;case'transcript-back':transcriptIndex--;render();break;case'transcript-exit':navigate(transcriptReturn);break;case'reading-text':readingReturn=view;view='reading-text';render();break;case'reading-exit':view=readingReturn;render();break;case'library':libraryIndex=0;navigate('library');break;case'library-next':libraryIndex++;render();break;case'library-back':libraryIndex--;render();break;case'library-transcript':transcriptNumber=B.audioLibrary[libraryIndex].n;transcriptIndex=0;transcriptReturn='library';navigate('transcript');break;case'review':reviewDeck=unresolvedQuestions();if(!reviewDeck.length)reviewDeck=E.due(state,allQuestions);reviewIndex=0;navigate('review');break;case'record':record();break;case'exam':examModule=+d.n;step=0;examDraft=state.examDrafts[examModule]||{};navigate('exam');break;case'exam-next':{const q=qNow(),a=inputAnswer(q);if(!a||Array.isArray(a)&&!a.length){announce('Answer before continuing.');return;}examDraft[q.id]=a;state.examDrafts[examModule]=examDraft;step++;if(step===12)examQuestions().filter(x=>!E.correct(x,examDraft[x.id]||'')).forEach(x=>{state.review[x.originalId]={due:Date.now(),streak:0};});arrangements={};render();break;}case'exam-review':reviewDeck=examQuestions().filter(q=>!E.correct(q,examDraft[q.id]||'')).map(q=>({...q,id:q.originalId}));reviewDeck.forEach(q=>{state.review[q.id]={due:Date.now(),streak:0};});reviewIndex=0;navigate('review');break;case'export':progressSync.download(progressSync.export(),'progress');break;}}
+function act(action,d){if(action.startsWith('cp-')){checkpointAct(action,d);return;}checkpointHelp(action,d);switch(action){case'turn-next':if(!aiBusy&&!recorder&&conversation().replies[conversation().turn]?.trim()){if(applyExample('speaking',l().n,answerText('speaking').trim()))break;if(conversation().turn<l().conversation.length-1){clearTurnRecording();conversation().turn++;render();}else analyseAnswer();}break;case'turn-back':if(!aiBusy){clearTurnRecording();conversation().turn=Math.max(0,conversation().turn-1);render();}break;case'word-bank':{const q=getCurrentQuestion();if(q){wordBankNumber=questionOwner(q).n;state.hints ||= {};state.hints[q.id]=true;}}wordBankReturn=view;navigate('word-bank');break;case'word-bank-exit':navigate(wordBankReturn);break;case'save-production':if(!aiBusy){state.skippedReviews[reviewKey(state.phase)]=true;nextPhase();}break;case'analyse':analyseAnswer();break;case'transcribe':transcribeAnswer();break;case'show-ai':analyseAnswer();break;case'ai-tab':if(['summary','corrections','version'].includes(d.tab)){aiTab=d.tab;render(false);}break;case'edit-ai':step=1;aiError='';render();break;case'hint':{const q=getCurrentQuestion();hintOpen=!hintOpen;if(hintOpen){state.hints ||= {};state.hints[q.id]=true;}render(false);break;}case'words':reviewDeck=E.shuffle(allQuestions.filter(q=>q.id.startsWith('v')),Date.now()%100000).slice(0,5);reviewIndex=0;navigate('review');break;case'map':navigate('map');break;case'lesson':startLesson(+d.n);break;case'resume':openNext(true);break;case'next-lesson':openNext(false);break;case'stage':if(!phases.includes(d.phase))break;if(d.n&&B.lessons.some(x=>x.n===+d.n))state.current=+d.n;state.phase=d.phase;step=0;navigate('lesson');break;case'next':forward();break;case'back':back();break;case'check':check();break;case'retry':feedback=null;render();break;case'token':(arrangements[getCurrentQuestion().id]||=[]).push(+d.i);render(false);break;case'remove-token':{const id=getCurrentQuestion().id;arrangements[id]=arrangements[id].filter(i=>i!==+d.i);render(false);break;}case'move':{const id=getCurrentQuestion().id,a=arrangements[id],i=+d.i,j=i+(+d.dir);[a[i],a[j]]=[a[j],a[i]];render(false);break;}case'transcript':if(toggleListeningTranscript())break;state.transcriptSeen ||= {};state.transcriptSeen[l().n]=true;transcriptNumber=l().audioNumber;transcriptIndex=0;transcriptReturn='lesson';navigate('transcript');break;case'transcript-next':transcriptIndex++;render();break;case'transcript-back':transcriptIndex--;render();break;case'transcript-exit':navigate(transcriptReturn);break;case'reading-text':readingReturn=view;view='reading-text';render();break;case'reading-exit':view=readingReturn;render();break;case'library':libraryIndex=0;navigate('library');break;case'library-next':libraryIndex++;render();break;case'library-back':libraryIndex--;render();break;case'library-transcript':transcriptNumber=B.audioLibrary[libraryIndex].n;transcriptIndex=0;transcriptReturn='library';navigate('transcript');break;case'review':reviewDeck=unresolvedQuestions();if(!reviewDeck.length)reviewDeck=E.due(state,allQuestions);reviewIndex=0;navigate('review');break;case'record':record();break;case'exam':examModule=+d.n;step=0;examDraft=state.examDrafts[examModule]||{};navigate('exam');break;case'exam-next':{const q=qNow(),a=inputAnswer(q);if(!a||Array.isArray(a)&&!a.length){announce('Answer before continuing.');return;}examDraft[q.id]=a;state.examDrafts[examModule]=examDraft;step++;if(step===12)examQuestions().filter(x=>!E.correct(x,examDraft[x.id]||'')).forEach(x=>{state.review[x.originalId]={due:Date.now(),streak:0};});arrangements={};render();break;}case'exam-review':reviewDeck=examQuestions().filter(q=>!E.correct(q,examDraft[q.id]||'')).map(q=>({...q,id:q.originalId}));reviewDeck.forEach(q=>{state.review[q.id]={due:Date.now(),streak:0};});reviewIndex=0;navigate('review');break;case'export':progressSync.download(progressSync.export(),'progress');break;}}
 document.getElementById('sound-toggle').onclick=()=>{sound=!sound;if(!sound)feedbackAudio.pause();try{localStorage.setItem('evo.course.sound',sound?'on':'off');}catch(_){}render(false);};
 window.addEventListener('resize',fit);window.addEventListener('pagehide',()=>{stopRecording();if(recordUrl)URL.revokeObjectURL(recordUrl);});
 
