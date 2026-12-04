@@ -244,12 +244,19 @@
       const html=await inflate(data.document);
       nonce=nonces();playing=paid?'full':'first';
       if(paid)frame.removeAttribute('sandbox');else frame.setAttribute('sandbox','allow-scripts');
-      frame.srcdoc=html.replaceAll('https://evoenglish.webflow.io/',location.origin+'/')
+      const scoped=paid?html.replaceAll("sb.functions.invoke('assistant_rest',{body})",
+        `sb.functions.invoke('assistant_rest',{body:{...body,evo_launch_product:${JSON.stringify(product)}}})`):html;
+      frame.srcdoc=scoped.replaceAll('https://evoenglish.webflow.io/',location.origin+'/')
         .replaceAll('__EVO_GUIDE_VIDEO__',new URL('course-walkthrough.mp4',base).href)
         .replaceAll('__EVO_FIRST_LESSON_CREDIT__',String(Boolean(state.first_complete)))
         .replace('__EVO_TRIAL_LANGUAGE__',JSON.stringify(pickLanguage())).replace('__EVO_TRIAL_TOKEN__',JSON.stringify(nonce))
         .replace('__EVO_TRIAL_HELP_TOKEN__',JSON.stringify(nonce));
       root.append(frame);
+      if(paid&&state.voice_enabled){
+        window.openAssistant=()=>speaking(c,product,async()=>{
+          try{state=await api(c,product,'state');paint();}catch(error){showError(error);}
+        });
+      }
       frame.scrollIntoView({block:'start'});
     }
     window.addEventListener('message',async event=>{
@@ -264,7 +271,7 @@
       }
     });
     action(a=>{
-      if(a==='voice'){speaking(c,product,async()=>{state=await api(c,product,'state');paint();});return;}
+      if(a==='voice'){speaking(c,product,async()=>{try{state=await api(c,product,'state');paint();}catch(error){showError(error);}});return;}
       return lesson(a==='full');
     });
     if(param.get('lesson')==='1'&&!state.paid&&!state.first_complete)await lesson(false);
