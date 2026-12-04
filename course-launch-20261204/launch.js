@@ -279,8 +279,17 @@
       return;
     }
     if(!accountEmbed){await api(c,product,'onboard');await savedPlacement(c,product);}
-    let state=await api(c,product,'state');
+    let state=await api(c,product,'state'),expiryTimer;
+    const courses=accountEmbed?await Promise.all(Object.keys(products).filter(key=>key!=='self-study').map(async key=>({key,...await api(c,key,'state')}))):[];
+    const courseLinks=courses.filter(s=>s.paid).map(s=>`<li>${link(route(s.key),item(s.key),'text')} · ${Math.ceil(s.voice_remaining/60)} min speaking left · through ${escape(new Date(s.ends_at).toLocaleDateString())}</li>`);
+    const myCourses=courseLinks.length?`<section class="evo-hero"><h2>My courses</h2><ul>${courseLinks.join('')}</ul></section>`:'';
+    async function refresh(){state=await api(c,product,'state');paint();}
     function paint(){
+      clearTimeout(expiryTimer);
+      if(state.trial_active&&state.ends_at){
+        const remaining=Date.parse(state.ends_at)-Date.parse(state.server_now);
+        expiryTimer=setTimeout(()=>refresh().catch(showError),Math.max(0,remaining)+250);
+      }
       const buttons=[];
       if(state.can_activate)buttons.push(button('activate','Start 24-hour access'));
       if(state.trial_active||state.paid)buttons.push(link(materialsPath,'Open C1 materials'));
@@ -288,16 +297,16 @@
       if(state.voice_enabled&&state.voice_remaining>0)buttons.push(button('voice',`Practise speaking · ${Math.ceil(state.voice_remaining/60)} min left`,'secondary'));
       if(state.sales_enabled&&!state.paid)buttons.push(link(`${checkoutPath}?evo_product=self-study`,'Buy 90-day access','secondary'));
       if(!buttons.length&&!accountEmbed)buttons.push(link(placementPath,'Find your level'));
-      if(accountEmbed&&!state.trial_activated&&!state.paid){root.replaceChildren();return;}
+      if(accountEmbed&&!state.trial_activated&&!state.paid){root.innerHTML=myCourses;return;}
       const date=state.ends_at?new Date(state.ends_at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):null;
       root.innerHTML=`<section class="evo-hero"><h${accountEmbed?'2':'1'}>Self-study</h${accountEmbed?'2':'1'}>
         <p>${state.paid||state.trial_active?`Access until ${escape(date)}`:state.trial_activated?'Your trial has ended. Your progress is saved.':state.can_activate?'24 hours of free access to materials.':'Independent English practice'}</p>
-        <p>${priceCopy(product)}</p><div class="evo-course-actions">${buttons.join(' ')}</div></section>`;
+        <p>${priceCopy(product)}</p><div class="evo-course-actions">${buttons.join(' ')}</div></section>${myCourses}`;
     }
     action(async a=>{
-      if(a==='activate'){await api(c,product,'activate');state=await api(c,product,'state');paint();}
+      if(a==='activate'){await api(c,product,'activate');await refresh();}
       if(a==='text')tutor(c,product);
-      if(a==='voice')speaking(c,product,async()=>{state=await api(c,product,'state');paint();});
+      if(a==='voice')speaking(c,product,()=>refresh().catch(showError));
     });
     paint();
   }
@@ -338,7 +347,7 @@
     root.innerHTML=`<h1>${escape(item(product))}</h1><p>${priceCopy(product)}</p>
       <p>One payment. Buy another period whenever you want to continue.</p>
       ${state.sales_enabled&&(product==='self-study'||state.first_complete)?button('fastbank','Pay with ArCa, Visa or Mastercard')+' '+button('vtb','Pay with MIR','secondary'):status('Checkout will be available when this offer opens.')}
-      <p>${link('/contact','Support','text')} · ${link('/refund-cancellation','Refund and cancellation','text')}</p>`;
+      <p>${link('/contact-and-merchant-information','Support','text')} · ${link('/refund-cancellation-and-service-delivery','Refund and cancellation','text')}</p>`;
     action(async a=>{
       if(a==='verify'){await verify();return;}
       try{await create(a);}catch(error){
