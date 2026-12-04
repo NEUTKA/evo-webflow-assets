@@ -241,7 +241,7 @@
     dialog.showModal();
   }
 
-  function speaking(c,product,onEnd=()=>{}){
+  function speaking(c,product,onEnd=()=>{},language=pickLanguage(),question=''){
     if(root.querySelector('.launch-voice'))return;
     const dialog=document.createElement('dialog');
     dialog.className='launch-tutor launch-voice';
@@ -251,17 +251,22 @@
     root.append(dialog);dialog.showModal();
     const audio=dialog.querySelector('audio'),message=dialog.querySelector('.evo-launch-status');
     const start=dialog.querySelector('[data-connect]');
-    let pc,mic,lease,timer,closed=false;
-    const closeMedia=()=>{clearInterval(timer);pc?.close();mic?.getTracks().forEach(track=>track.stop());audio.srcObject=null;};
+    let pc,mic,lease,timer,heartbeat,closed=false;
+    const closeMedia=()=>{
+      clearInterval(timer);clearInterval(heartbeat);
+      if(pc)pc.onconnectionstatechange=null;
+      pc?.close();mic?.getTracks().forEach(track=>track.stop());audio.srcObject=null;
+    };
     const close=async()=>{
       if(closed)return;
       closed=true;closeMedia();dialog.remove();
+      window.removeEventListener('pagehide',close);
       if(lease)await api(c,product,'voice-end',{id:lease.id}).catch(()=>{});
       onEnd();
     };
     dialog.querySelector('[data-close]').onclick=()=>void close();
     dialog.oncancel=event=>{event.preventDefault();void close();};
-    window.addEventListener('pagehide',closeMedia,{once:true});
+    window.addEventListener('pagehide',close,{once:true});
     start.onclick=async()=>{
       start.disabled=true;message.textContent='Connecting…';
       try{
@@ -270,11 +275,27 @@
         pc=new RTCPeerConnection();
         mic.getTracks().forEach(track=>pc.addTrack(track,mic));
         pc.ontrack=event=>{audio.srcObject=event.streams[0]||new MediaStream([event.track]);void audio.play().catch(()=>{});};
-        pc.createDataChannel('oai-events');
+        const events=pc.createDataChannel('oai-events');
+        events.onmessage=event=>{
+          let data;try{data=JSON.parse(event.data);}catch{return;}
+          if(data.type==='session.closed'){void close();return;}
+          if(data.type==='session.started')events.send(JSON.stringify({
+            type:'session.commentary.append',event_id:'lesson-greeting',delegation_id:null,
+            content:question?'Greet briefly and help with this English lesson prompt: '+question.slice(0,450):'Greet the learner briefly, ask one question in English, then listen.'
+          }));
+        };
+        pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')void close();};
         const offer=await pc.createOffer();await pc.setLocalDescription(offer);
-        lease=await api(c,product,'voice-start',{sdp:offer.sdp});
+        lease=await invoke(c,'evo-course-launch',{product,action:'voice-start',sdp:offer.sdp,language});
         if(closed){await api(c,product,'voice-end',{id:lease.id}).catch(()=>{});return;}
         await pc.setRemoteDescription({type:'answer',sdp:lease.sdp});
+        if(closed)return;
+        heartbeat=setInterval(async()=>{
+          try{
+            const status=await api(c,product,'voice-heartbeat',{id:lease.id});
+            if(!status.ok)void close();
+          }catch{}
+        },12000);
         const duration=Date.parse(lease.deadline)-Date.parse(lease.server_now);
         const deadline=performance.now()+duration;
         const tick=()=>{
@@ -292,22 +313,26 @@
 
   async function course(product){
     if(!Object.hasOwn(products,product)||product==='self-study')throw Error('invalid_product');
-    const [{c,signedIn},catalog,quote]=await Promise.all([account(),buildAsset('catalog.json','json'),courseQuote(product)]);
-    root.innerHTML=`<section class="evo-hero"><p class="evo-eyebrow">English course</p><h1>${item(product)}</h1>
-      <p>${escape(products[product][2])}</p>${priceDetails(product,quote)}<div class="evo-course-actions"></div></section>
-      <details><summary>See the course outline</summary><ol>${catalog[product].topics.map(title=>`<li>${escape(title)}</li>`).join('')}</ol></details>`;
+    root.innerHTML=status('Loading course…');
+    const {c,signedIn}=await account();
+    let state={};
+    if(signedIn){
+      await api(c,product,'onboard');
+      await savedPlacement(c,product);
+      state=await api(c,product,'state');
+    }
+    const [catalog,quote]=state.paid?[]:await Promise.all([buildAsset('catalog.json','json'),courseQuote(product)]);
+    if(!state.paid){
+      root.innerHTML=`<section class="evo-hero"><p class="evo-eyebrow">English course</p><h1>${item(product)}</h1>
+        <p>${escape(products[product][2])}</p>${priceDetails(product,quote)}<div class="evo-course-actions"></div></section>
+        <details><summary>See the course outline</summary><ol>${catalog[product].topics.map(title=>`<li>${escape(title)}</li>`).join('')}</ol></details>`;
+    }
     const actions=root.querySelector('.evo-course-actions');
     if(!signedIn){actions.innerHTML=link(signIn(firstLesson(product)),'Try Lesson 1 free');return;}
-    await api(c,product,'onboard');
-    await savedPlacement(c,product);
-    let state=await api(c,product,'state');
     function paint(){
-      actions.innerHTML=state.paid?button('full','Continue course')+
-        (state.voice_enabled&&state.voice_remaining>0?' '+button('voice','Practise with the AI coach','secondary'):''):
-        state.first_complete?link(pricing(product),'Buy course')+' '+button('first','Review Lesson 1','secondary'):
+      actions.innerHTML=state.first_complete?link(pricing(product),'Buy course')+' '+button('first','Review Lesson 1','secondary'):
         button('first','Try Lesson 1 free');
     }
-    paint();
     const frame=document.createElement('iframe');
     const nonces=()=>crypto.randomUUID();
     let nonce,playing;
@@ -322,21 +347,35 @@
       const html=await inflate(data.document);
       nonce=nonces();playing=paid?'full':'first';
       if(paid)frame.removeAttribute('sandbox');else frame.setAttribute('sandbox','allow-scripts');
-      const scoped=paid?html.replaceAll("sb.functions.invoke('assistant_rest',{body})",
-        `sb.functions.invoke('assistant_rest',{body:{...body,evo_launch_product:${JSON.stringify(product)}}})`):html;
+      const scoped=paid?html.replace(/(\.functions\.invoke\(['"]assistant_rest['"],\s*\{)\s*body\s*\}/g,
+        (_match,start)=>start+`body:{...body,evo_launch_product:${JSON.stringify(product)}}}`):html;
       frame.srcdoc=scoped.replaceAll('https://evoenglish.webflow.io/',location.origin+'/')
         .replaceAll('__EVO_GUIDE_VIDEO__',new URL('course-walkthrough.mp4',base).href)
         .replaceAll('__EVO_FIRST_LESSON_CREDIT__',String(Boolean(state.first_complete)))
         .replace('__EVO_TRIAL_LANGUAGE__',JSON.stringify(pickLanguage())).replace('__EVO_TRIAL_TOKEN__',JSON.stringify(nonce))
         .replace('__EVO_TRIAL_HELP_TOKEN__',JSON.stringify(nonce));
-      root.append(frame);
-      if(paid&&state.voice_enabled){
-        window.openAssistant=()=>speaking(c,product,async()=>{
-          try{state=await api(c,product,'state');paint();}catch(error){showError(error);}
-        });
+      if(paid){
+        frame.addEventListener('load',()=>{
+          const inner=frame.contentWindow;
+          const open=(question,options)=>speaking(c,product,()=>{},options?.language,typeof question==='string'?question:'');
+          inner.openAssistant=open;
+          window.openAssistant=open;
+          inner.document.addEventListener('click',event=>{
+            if(!event.target.closest?.('.question-ai'))return;
+            event.preventDefault();event.stopImmediatePropagation();
+            open(event.target.closest('.question-ai').dataset.question,{language:inner.document.querySelector('#language-select')?.value});
+          },true);
+        },{once:true});
+        root.classList.add('evo-launch--paid-course');
+        root.replaceChildren(frame);
+        document.body.append(root);
+      }else{
+        root.append(frame);
+        frame.scrollIntoView({block:'start'});
       }
-      frame.scrollIntoView({block:'start'});
     }
+    if(state.paid){await lesson(true);return;}
+    paint();
     window.addEventListener('message',async event=>{
       const d=event.data;
       if(event.source!==frame.contentWindow||playing!=='first'||d?.token!==nonce)return;
@@ -353,10 +392,7 @@
         }catch(error){showError(error);}
       }
     });
-    action(a=>{
-      if(a==='voice'){speaking(c,product,async()=>{try{state=await api(c,product,'state');paint();}catch(error){showError(error);}});return;}
-      return lesson(a==='full');
-    });
+    action(()=>lesson(false));
     if(param.get('lesson')==='1'&&!state.paid&&!state.first_complete)await lesson(false);
   }
 
@@ -371,8 +407,8 @@
     if(!accountEmbed){await api(c,product,'onboard');await savedPlacement(c,product);}
     let state=await api(c,product,'state'),expiryTimer;
     const courses=accountEmbed?await Promise.all(Object.keys(products).filter(key=>key!=='self-study').map(async key=>({key,...await api(c,key,'state')}))):[];
-    const courseLinks=courses.filter(s=>s.paid).map(s=>`<li>${link(route(s.key),item(s.key),'text')} · ${Math.ceil(s.voice_remaining/60)} min speaking left · through ${escape(new Date(s.ends_at).toLocaleDateString())}</li>`);
-    const myCourses=courseLinks.length?`<section class="evo-hero"><h2>My courses</h2><ul>${courseLinks.join('')}</ul></section>`:'';
+    const courseLinks=courses.filter(s=>s.paid).map(s=>`<li>${link(route(s.key),item(s.key),'text')} · Paid · ${Math.ceil(s.voice_remaining/60)} min speaking left · access through ${escape(new Date(s.ends_at).toLocaleDateString())}</li>`);
+    const myCourses=accountEmbed?`<section class="evo-hero"><h2>My courses</h2>${courseLinks.length?`<ul>${courseLinks.join('')}</ul>`:'<p>No active course purchases.</p>'}${link('/billing','Billing and payments','secondary')}</section>`:'';
     async function refresh(){state=await api(c,product,'state');paint();}
     function paint(){
       clearTimeout(expiryTimer);
@@ -389,7 +425,9 @@
       if(!buttons.length&&!accountEmbed)buttons.push(link(placementPath,'Find your level'));
       if(accountEmbed&&!state.trial_activated&&!state.paid){root.innerHTML=myCourses;return;}
       const date=state.ends_at?new Date(state.ends_at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):null;
-      root.innerHTML=`<section class="evo-hero"><h${accountEmbed?'2':'1'}>Self-study</h${accountEmbed?'2':'1'}>
+      const libraryNotice=!accountEmbed&&param.get('reason')==='library_locked'&&!state.paid&&!state.trial_active
+        ?'<p>The materials library requires separate Self-study access. Your purchased courses are available in your personal account.</p>':'';
+      root.innerHTML=`<section class="evo-hero"><h${accountEmbed?'2':'1'}>Self-study</h${accountEmbed?'2':'1'}>${libraryNotice}
         <p>${state.paid||state.trial_active?`Access until ${escape(date)}`:state.trial_activated?'Your trial has ended. Your progress is saved.':state.can_activate?'24 hours of free access to materials.':'Independent English practice'}</p>
         <p>${priceCopy(product)}</p><div class="evo-course-actions">${buttons.join(' ')}</div></section>${myCourses}`;
     }

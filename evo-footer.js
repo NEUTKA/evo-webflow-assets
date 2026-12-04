@@ -453,6 +453,9 @@
     }
   }
   function redirect(url) {
+    const path=location.pathname;
+    const library=/^\/(?:grammar-lessons|vocabulary-lessons|listening|reading-lessons|writing|books\/books-section|a1-grammar-section)(?:\/|$)/.test(path);
+    if(library&&url.startsWith('/billing?reason='))url='/self-study-access?reason=library_locked';
     window.__evoAllowTeacherApp=false;window.__evoAllowStudentApp=false;
     window.dispatchEvent(new CustomEvent('evo:access-denied'));
     if (location.pathname+location.search!==url) location.replace(url);
@@ -515,7 +518,7 @@
 /* Subscription controls on personal, student and teacher dashboards. */
 window.EvoBillingUI = {
  async mount(){
-  if(!/^\/(personal-account|student-dashboard|teacher-dashboard|pricing|billing)(\/|$)/.test(location.pathname)||document.getElementById('evo-subscription-controls'))return;
+  if(!/^\/(student-dashboard|teacher-dashboard|pricing|billing)(\/|$)/.test(location.pathname)||document.getElementById('evo-subscription-controls'))return;
   const sb=window.supabaseClient||window.supabase;
   if(!sb?.rpc)return;
   const {data:authData}=await sb.auth.getUser();if(!authData?.user)return;
@@ -1436,7 +1439,11 @@ function evoAllowStudentApps() {
 
             // One access decision for all paid workspaces and lesson paths.
             // Billing remains reachable after expiry so cancellation/support stay available.
-            if (path.indexOf('/billing') !== 0) {
+            if (path==='/personal-account'&&(!user.email_confirmed_at||user.is_anonymous===true)) {
+                evoRedirectTo('/login?tab=login&confirm_email=1');
+                return false;
+            }
+            if (path !== '/personal-account' && path.indexOf('/billing') !== 0) {
                 const access = await window.EvoDashboardAccess.ensure();
                 const accessError = null;
                 if (accessError || !access) throw new Error('Access verification unavailable');
@@ -4056,13 +4063,13 @@ function evoAllowStudentApps() {
 
             initAuthUIToggleAndLogout();
             if (window.EvoBillingUI) window.EvoBillingUI.mount();
-            if (evoIsProtectedPath(window.location.pathname) && !window.location.pathname.startsWith('/billing')) {
+            if (evoIsProtectedPath(window.location.pathname) && evoNormalizePath(window.location.pathname)!=='/personal-account' && !window.location.pathname.startsWith('/billing')) {
                 const next = window.__evoCurrentAccess?.next_check_at;
                 if (next) setTimeout(() => location.reload(), Math.min(2147483647, Math.max(1000, Date.parse(next) - Date.parse(window.__evoCurrentAccess.server_now) + 100)));
                 window.addEventListener('focus', async () => {
                     try {
                         const {data,error}=await window.supabaseClient.rpc('evo_get_access_status');
-                        if (!error && data?.ok && !data.has_access && data.payment_required) evoRedirectTo('/billing?reason='+encodeURIComponent(data.reason));
+                        if (!error && data?.ok && !data.has_access && data.payment_required) await window.EvoDashboardAccess.ensure(null,true);
                     } catch (_) {}
                 });
             }
