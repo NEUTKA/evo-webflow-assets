@@ -4526,7 +4526,56 @@ function create({get,set,changed,engine,reviewEngine,canRefresh=()=>true}){
 }
 root.EvoA1Sync={create};
 })(globalThis);
-</script><script>(function(root){'use strict';
+</script><script>(function(root){
+  'use strict';
+  // Comparisons tolerate spacing introduced by copying the displayed text.
+  const normalize=text=>typeof text==='string'?text.normalize('NFC').trim().replace(/\s+/gu,' '):'';
+  function matches(text,review){
+    const submitted=normalize(text);
+    return !!submitted&&review?.feedback?.accepted_model!==true
+      &&submitted===normalize(review?.feedback?.improved_version);
+  }
+
+  function accepted(text,locale){
+    const message=locale==='ru'?'Ответ совпадает с предложенным вариантом. Задание зачтено.':'Your answer matches the suggested version. Task complete.';
+    const rating={rating:'good',feedback:message};
+    return {
+      accepted_model:true,overall_rating:'good',positive:message,corrections:[],
+      task_completion:rating,grammar:rating,vocabulary:rating,clarity:rating,
+      improved_version:text,next_step:''
+    };
+  }
+
+  function splitReplies(model,count){
+    if(typeof model!=='string')return null;
+    const replies=[];
+    for(const line of model.split(/\r?\n/)){
+      const trimmed=line.trim();
+      if(!trimmed||/^ALEX\s*:/i.test(trimmed))continue;
+      const learner=trimmed.match(/^(?:LEARNER|YOU|REPLY|TURN)(?:\s+(\d+))?\s*:\s*(.+)$/i);
+      const numbered=trimmed.match(/^(\d+)[.)]\s+(.+)$/);
+      const row=learner||numbered;
+      if(!row||(row[1]&&Number(row[1])!==replies.length+1)||!row[2].trim()||row[2].trim().length>1500)return null;
+      replies.push(row[2].trim());
+    }
+    return replies.length===count?replies:null;
+  }
+
+  function dialogue(replies,review){
+    if(!Array.isArray(replies)||review?.feedback?.accepted_model===true)return null;
+    const model=review?.feedback?.improved_version;
+    const normalizedModel=normalize(model);
+    if(!normalizedModel)return null;
+    if(normalize(replies.join('\n'))===normalizedModel&&replies.every(reply=>normalize(reply)))return replies;
+    const modelReplies=splitReplies(model,replies.length);
+    if(!modelReplies)return null;
+    if(replies.some(reply=>normalize(reply)===normalizedModel)
+      ||replies.every((reply,i)=>normalize(reply)===normalize(modelReplies[i])))return modelReplies;
+    return null;
+  }
+  root.EvoCourseAIExample={matches,accepted,dialogue,splitReplies};
+})(globalThis);
+(function(root){'use strict';
 function create(A){const {B,E,S,C,app,esc}=A;let busy=false,error='',assessmentDraft=null,assessmentChecked=false,practice=null,practiceFeedback=null,recorder=null,stream=null,blob=null,recordUrl=null,recordTimer=null,recording=false,recordToken=0,aiTicket=0,lastSyncReady=false;const tr=k=>root.EvoA1SkillsI18n.t(A.locale(),k),t=A.t,get=A.get;const button=(label,action,disabled=false)=>`<button type="button" class="${action==='map'?'quiet':'primary'}" data-action="${action}" ${disabled?'disabled':''}>${esc(label)}</button>`;
 const labelled=(key,action,disabled=false)=>button(tr(key),action,disabled),english=text=>`<div lang="en" dir="ltr" class="skill-english">${esc(text)}</div>`;
 function set(s){S.ensure(s);A.set(s);}
@@ -4540,7 +4589,12 @@ function context(){const s=get(),final=s.assessment?.id==='final'&&s.assessment.
 function stage(value){const s=get();if(s.assessment?.productive)s.assessment.stage=value;else s.active.skillsStage=value;save();A.render();}
 function production(){const s=get(),ctx=context(),{n,task}=ctx;if(!task)return;const p=S.entry(s,n),stageName=ctx.stage||'writing-brief',writing=stageName.startsWith('writing'),kind=writing?'writing':'speaking',turn=p.speaking.turn||0,reply=writing?p.writing.text:p.speaking.answers[turn]||'',r=writing?p.writing.reviews.at(-1):p.speaking.reviews[turn],valid=r?.text===reply.trim()?r:null,ok=S.reviewOK(valid,reply),title=tr(writing?'writing':'dialogue');
 if(stageName==='writing-brief'){shell(title,`${english(task.writing.task)}<h2>${esc(tr('model'))}</h2>${english(task.writing.model)}${n!=='final'&&n<20?`<div class="skill-support" lang="en" dir="ltr">${task.writing.support.map(x=>`<p>${esc(x)}</p>`).join('')}</div>`:''}<p class="small">${esc(tr('noMinimum'))}</p>`,button(t('continue'),'skill-write-open'));return;}
-if(stageName.endsWith('review')&&valid){shell(title,`<div class="skill-review" tabindex="0"><h2>${esc(tr('whatWorked'))}</h2><p>${esc(valid.feedback.positive)}</p><h2>${esc(tr('fixThis'))}</h2>${valid.feedback.corrections.map(c=>`<article class="skill-correction">${english(c.original)}<strong lang="en" dir="ltr">${esc(c.correction)}</strong><p>${esc(c.explanation)}</p></article>`).join('')}<p>${esc(valid.feedback.task_completion.feedback)}</p><p>${esc(valid.feedback.next_step)}</p><h2>${esc(tr('model'))}</h2>${english(valid.feedback.improved_version)}</div>`,labelled('tryAgain','skill-edit')+button(t('continue'),'skill-production-next',!ok));return;}
+if(stageName.endsWith('review')&&valid){
+  if(valid.feedback.accepted_model){
+    shell(title,english(valid.feedback.positive),labelled('tryAgain','skill-edit')+button(t('continue'),'skill-production-next',!ok));
+    return;
+  }
+shell(title,`<div class="skill-review" tabindex="0"><h2>${esc(tr('whatWorked'))}</h2><p>${esc(valid.feedback.positive)}</p><h2>${esc(tr('fixThis'))}</h2>${valid.feedback.corrections.map(c=>`<article class="skill-correction">${english(c.original)}<strong lang="en" dir="ltr">${esc(c.correction)}</strong><p>${esc(c.explanation)}</p></article>`).join('')}<p>${esc(valid.feedback.task_completion.feedback)}</p><p>${esc(valid.feedback.next_step)}</p><h2>${esc(tr('model'))}</h2>${english(valid.feedback.improved_version)}</div>`,labelled('tryAgain','skill-edit')+button(t('continue'),'skill-production-next',!ok));return;}
 const support=!writing&&n!=='final'&&n<10?`<details><summary>${esc(tr('model'))}</summary>${english(task.speaking.support)}</details>`:'';
 shell(title,`${writing?`<details><summary>${esc(tr('task'))}</summary>${english(task.writing.task)}</details>`:`<p class="small" lang="en" dir="ltr">${esc(task.speaking.role)} · ${esc(task.speaking.goal)}</p>${english(task.speaking.turns[turn])}${support}<div class="record-controls">${labelled(recording?'stop':'record',recording?'skill-record-stop':'skill-record',busy)}${blob?labelled('transcribe','skill-transcribe',busy):''}</div>${recordUrl?`<audio controls src="${esc(recordUrl)}"></audio>`:''}`}<label class="field-label" for="skill-answer">${esc(tr('yourAnswer'))}</label><textarea id="skill-answer" lang="en" dir="ltr" maxlength="5000" ${busy||recording?'readonly':''}>${esc(reply)}</textarea><p class="small">${esc(tr(writing?'noMinimum':'transcriptNotice'))}</p>`,writing?button(t('back'),'skill-write-brief'):turn?button(t('back'),'skill-turn-back'):'',writing?'':`${turn+1} / ${task.speaking.turns.length}`);
 app.querySelector('.flow-actions').insertAdjacentHTML('beforeend',labelled(busy?'reviewing':'analyse','skill-analyse',busy||recording||!reply.trim()));}
@@ -4549,7 +4603,18 @@ function assessmentResult(id){const r=get().checkpoints?.[id];if(!r)return;const
 function practiceScreen(){const q=practice?.[0];if(!q){A.view('map');A.render();return;}shell(tr('grammarReview'),`${source({...q,source:q.rule==='reading'?C.lessons[q.lesson].reading.text:null,audio:q.rule==='listen'?B.lessons[q.lesson].audio:null})}${english(q.prompt)}${practiceFeedback?`<div class="feedback ${practiceFeedback==='correct'?'correct':'wrong'}">${english(q.answer||q.answers?.join(' / ')||q.pairs?.map(x=>x.join(' → ')).join('; '))}</div>`:controls(q,assessmentDraft)}`,practiceFeedback?button(t('continue'),'skill-practice-next'):button(t('check'),'skill-practice-check',!E.ready(q,assessmentDraft)));}
 function stopRecording(clear=true){clearTimeout(recordTimer);if(recorder?.state==='recording')recorder.stop();stream?.getTracks().forEach(x=>x.stop());recording=false;if(clear){recordToken++;blob=null;if(recordUrl)URL.revokeObjectURL(recordUrl);recordUrl=null;}}
 async function record(){error='';stopRecording();try{if(!navigator.mediaDevices?.getUserMedia||!root.MediaRecorder)throw Error('unsupportedMic');stream=await navigator.mediaDevices.getUserMedia({audio:true});const types=['audio/webm;codecs=opus','audio/mp4','audio/ogg;codecs=opus'],mime=types.find(x=>MediaRecorder.isTypeSupported(x));recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);const myStream=stream,myRecorder=recorder,myToken=recordToken,parts=[],owner=sync.identity(),ctx=context(),n=ctx.n,turn=S.entry(get(),n).speaking.turn;recorder.ondataavailable=e=>{if(e.data.size)parts.push(e.data);};recorder.onstop=()=>{myStream?.getTracks().forEach(x=>x.stop());if(myToken!==recordToken||myRecorder!==recorder)return;recording=false;if(sync.identity()===owner&&context().n===n&&S.entry(get(),n).speaking.turn===turn){blob=new Blob(parts,{type:myRecorder.mimeType});if(recordUrl)URL.revokeObjectURL(recordUrl);recordUrl=URL.createObjectURL(blob);A.render();}};recorder.start();recording=true;recordTimer=setTimeout(()=>stopRecording(false),60000);A.render();}catch(_){stopRecording();error='micError';A.render();}}
-async function analyse(){if(busy)return;stopRecording(false);const ctx=context(),{n,task}=ctx,p=S.entry(get(),n),kind=(ctx.stage||'').startsWith('dialogue')?'speaking':'writing',turn=p.speaking.turn||0,text=(kind==='writing'?p.writing.text:p.speaking.answers[turn]||'').trim(),ticket=++aiTicket,owner=sync.identity();if(!text){error='emptyAnswer';A.render();return;}busy=true;error='';A.render();try{const feedback=await root.EvoA1AI.review(task,kind,text,A.locale(),turn,p.speaking.answers.slice(0,turn));if(ticket!==aiTicket||owner!==sync.identity())return;set(S.acceptReview(get(),n,kind,text,feedback,turn));save();if(context().n===n)stage(kind==='writing'?'writing-review':'dialogue-review');}catch(e){if(ticket===aiTicket)error=e.message;}finally{if(ticket===aiTicket){busy=false;A.render();}}}
+async function analyse(){if(busy)return;stopRecording(false);const ctx=context(),{n,task}=ctx,p=S.entry(get(),n),kind=(ctx.stage||'').startsWith('dialogue')?'speaking':'writing',turn=p.speaking.turn||0,text=(kind==='writing'?p.writing.text:p.speaking.answers[turn]||'').trim(),ticket=++aiTicket,owner=sync.identity();if(!text){error='emptyAnswer';A.render();return;}const prior=kind==='writing'?p.writing.reviews.at(-1):(
+    p.speaking.reviews[turn]||(p.speaking.suggestion?.turn===turn?p.speaking.suggestion:null)
+  );
+  if(root.EvoCourseAIExample.matches(text,prior)){
+    const next=S.acceptReview(get(),n,kind,text,root.EvoCourseAIExample.accepted(text,A.locale()),turn);
+    S.entry(next,n).hadCorrections=true;
+    set(next);
+    error='';
+    stage(kind==='writing'?'writing-review':'dialogue-review');
+    return;
+  }
+  busy=true;error='';A.render();try{const feedback=await root.EvoA1AI.review(task,kind,text,A.locale(),turn,p.speaking.answers.slice(0,turn));if(ticket!==aiTicket||owner!==sync.identity())return;set(S.acceptReview(get(),n,kind,text,feedback,turn));save();if(context().n===n)stage(kind==='writing'?'writing-review':'dialogue-review');}catch(e){if(ticket===aiTicket)error=e.message;}finally{if(ticket===aiTicket){busy=false;A.render();}}}
 async function transcribe(){if(busy||!blob)return;busy=true;error='';const owner=sync.identity(),ctx=context(),n=ctx.n,turn=S.entry(get(),n).speaking.turn,ticket=++aiTicket;A.render();try{const text=await root.EvoA1AI.transcribe(blob);if(owner===sync.identity()&&ticket===aiTicket){set(S.edit(get(),n,'speaking',text,turn));save();}}catch(e){if(ticket===aiTicket)error=e.message;}finally{if(ticket===aiTicket){busy=false;A.render();}}}
 function renderSyncNotice(){
  const {status,ready}=sync.info();
