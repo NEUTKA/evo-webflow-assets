@@ -92,6 +92,7 @@
       placement_incomplete:'Please complete the placement check to continue.',
       text_limit_reached:'You have used all the included replies.',
       request_pending:'The tutor is still preparing your reply.',
+      assistant_unavailable:'The AI tutor is temporarily unavailable. Try again in a moment.',
       voice_already_running:'End your other conversation before starting a new one.',
       voice_limit_reached:'You have used all of your speaking time.',
       voice_unavailable:'Voice practice is temporarily unavailable.',
@@ -159,33 +160,84 @@
     const bytes=Uint8Array.from(atob(content),c=>c.charCodeAt(0));
     return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
   }
-  function tutor(c,product,question=''){
-    root.querySelector('.launch-tutor')?.remove();
+  function tutor(c,product,question='',trial=null){
+    const previousTutor=root.querySelector('.launch-tutor');
+    if(previousTutor?.open)previousTutor.close();
+    previousTutor?.remove();
     const dialog=document.createElement('dialog');
     dialog.className='launch-tutor';
-    dialog.innerHTML=`<form method="dialog"><button class="secondary">Close</button></form><h2>Ask the AI tutor</h2>
-      <label>Question<textarea maxlength="1600"></textarea></label>${button('ask','Ask tutor')}
+    const practice=trial?.mode==='practice';
+    const review=trial?.mode==='writing'||trial?.mode==='dialogue';
+    const title=practice?'Practise a dialogue':review?'AI feedback on your answer':trial?'Talk to AI':'Ask the AI tutor';
+    const recognition=trial&&!review&&(window.SpeechRecognition||window.webkitSpeechRecognition);
+    const canRead=trial&&window.speechSynthesis&&window.SpeechSynthesisUtterance;
+    dialog.innerHTML=`<form method="dialog"><button class="secondary">Close</button></form><h2>${title}</h2>
+      <label>${review?'Task and answer':practice?'Your message':'Question'}<textarea maxlength="${practice?950:1600}"></textarea></label>
+      ${button('ask',review?'Get feedback':practice?'Send':'Ask tutor')}
+      ${recognition?'<button class="secondary" type="button" data-dictate>Use microphone</button>':''}
+      ${canRead?'<button class="secondary" type="button" data-read style="display:none">Read reply aloud</button>':''}
+      ${recognition?'<p><small>Your browser may send microphone audio to its speech recognition service. Check the transcript before sending.</small></p>':''}
       <p class="evo-launch-status" aria-live="polite"></p><div class="launch-reply"></div>`;
     root.append(dialog);
     const field=dialog.querySelector('textarea'),submit=dialog.querySelector('[data-launch-action]');
     const feedback=dialog.querySelector('.evo-launch-status');
     const response=dialog.querySelector('.launch-reply');
+    const readReply=dialog.querySelector('[data-read]');
+    const dictate=dialog.querySelector('[data-dictate]');
+    const language=practice?'en':trial?.language||pickLanguage();
+    const balance=remaining=>`${remaining} of 5 free requests left`;
+    let previousReply='',previousMessage='',microphone,remaining;
     field.value=question;
     let requestId,lastPrompt;
+    function showBalance(value){
+      remaining=value;
+      feedback.textContent=trial?balance(value):`${value} text replies left`;
+      submit.disabled=value===0;
+    }
+    if(trial){
+      submit.disabled=true;
+      api(c,product,'state').then(state=>showBalance(state.text_remaining))
+        .catch(error=>{feedback.textContent=errors(error);submit.disabled=false;});
+    }
+    if(dictate)dictate.onclick=()=>{
+      if(microphone)return;
+      const listener=new recognition();
+      listener.lang=practice?'en-US':language;
+      listener.onresult=event=>{field.value=event.results[0][0].transcript.trim().slice(0,field.maxLength);};
+      listener.onerror=()=>{feedback.textContent='Microphone unavailable. You can type your message.';};
+      listener.onend=()=>{microphone=null;dictate.disabled=false;};
+      try{listener.start();microphone=listener;dictate.disabled=true;}
+      catch{feedback.textContent='Microphone unavailable. You can type your message.';}
+    };
+    if(readReply)readReply.onclick=()=>{
+      const speech=new SpeechSynthesisUtterance(response.textContent);
+      speech.lang=practice?'en-US':language;
+      speech.rate=product==='a1'||product==='a2'?0.86:1;
+      window.speechSynthesis.speak(speech);
+    };
     submit.onclick=async event=>{
       event.stopPropagation();
       if(!field.value.trim())return;
       submit.disabled=true;feedback.textContent='Preparing an explanation…';
-      const prompt=field.value.trim();
+      const message=field.value.trim();
+      const prompt=practice&&previousReply
+        ?`Continue the Lesson 1 dialogue. Give one brief correction if useful and ask one new question.\nPrevious learner message: ${previousMessage.slice(0,160)}\nPrevious tutor reply: ${previousReply.slice(0,370)}\nLearner's new reply: ${message}`
+        :message;
+      if(prompt.length>1600){feedback.textContent='Please shorten your message.';submit.disabled=false;return;}
       if(prompt!==lastPrompt){requestId=crypto.randomUUID();lastPrompt=prompt;}
       try {
-        const data=await api(c,product,'text',{prompt,request_id:requestId});
+        const data=await invoke(c,'evo-course-launch',{product,action:'text',prompt,request_id:requestId,language});
         response.textContent=data.answer;
-        feedback.textContent=`${data.text_remaining} text replies left`;
-      } catch(error){ feedback.textContent=errors(error); }
-      finally{ submit.disabled=false; }
+        if(readReply)readReply.style.removeProperty('display');
+        if(practice){previousReply=data.answer;previousMessage=message;field.value='';lastPrompt=null;}
+        showBalance(data.text_remaining);
+      } catch(error){
+        if(error.message==='text_limit_reached'&&trial)showBalance(0);
+        else feedback.textContent=errors(error);
+      }
+      finally{ submit.disabled=remaining===0; }
     };
-    dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+    dialog.addEventListener('close',()=>{microphone?.abort();dialog.remove();},{once:true});
     dialog.showModal();
   }
 
@@ -288,7 +340,12 @@
     window.addEventListener('message',async event=>{
       const d=event.data;
       if(event.source!==frame.contentWindow||playing!=='first'||d?.token!==nonce)return;
-      if(d.type==='evo-first-lesson-help')tutor(c,product,typeof d.question==='string'?'Help me understand this exercise: '+d.question:'');
+      if(d.type==='evo-first-lesson-help'){
+        const mode=['writing','dialogue','practice'].includes(d.mode)?d.mode:'help';
+        const prompt=typeof d.question==='string'?d.question.slice(0,1500):'';
+        const question=mode==='help'&&prompt?'Help me understand this exercise: '+prompt:prompt;
+        tutor(c,product,question,{mode,language:typeof d.language==='string'?d.language:pickLanguage()});
+      }
       if(d.type==='evo-first-lesson-complete'&&d.level===products[product][0].split(' ')[0]){
         try{
           state=await api(c,product,'first',{complete:true});
