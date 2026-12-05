@@ -567,6 +567,9 @@
 .evo-teacher-plans .et-actions .et-outline,.evo-teacher-plans > .et-outline{background:#fff;color:#1739ad !important}
 .evo-teacher-plans .et-button:hover{filter:brightness(.94)}
 .evo-teacher-plans .et-button:focus-visible,.evo-teacher-plans a:focus-visible{outline:3px solid #1739ad;outline-offset:3px}
+.evo-teacher-plans [data-checkout-plan]:not([data-mir-open]) .evp__check{display:none}
+.evo-teacher-plans .evp__check{padding:10px;border-radius:9px;background:#f1f5ff;color:var(--et-muted)}
+.evo-teacher-plans .evp__check input{flex:none}
 @media(max-width:580px){.evo-teacher-plans .et-grid{grid-template-columns:1fr}.evo-teacher-plans .et-actions .et-button{width:100%}}
   </style>
 
