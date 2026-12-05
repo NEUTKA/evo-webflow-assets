@@ -115,4 +115,9 @@
     video.pause();
     trigger?.focus();
   });
+  if (!embed.hasAttribute('data-evo-demos-inline')) {
+    const demos = document.createElement('script');
+    demos.src = new URL('home-demos.js', embed.src || assetUrl.href).href;
+    root.append(demos);
+  }
 })();
