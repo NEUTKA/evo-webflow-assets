@@ -34,6 +34,7 @@
   const attr=escape;
   const route=product=>products[product]?.[1];
   const item=product=>products[product]?.[0];
+  const voiceTime=seconds=>`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
   const firstLesson=product=>route(product)+'?lesson=1';
   const pricing=product=>`${checkoutPath}?evo_product=${product}`;
   const money=product=>product==='self-study'?'10,900 AMD':'10,000 AMD';
@@ -93,9 +94,10 @@
       text_limit_reached:'You have used all the included replies.',
       request_pending:'The tutor is still preparing your reply.',
       assistant_unavailable:'The AI tutor is temporarily unavailable. Try again in a moment.',
-      voice_already_running:'End your other conversation before starting a new one.',
+      voice_already_running:'A conversation is still active or closing. Try again in a moment.',
       voice_limit_reached:'You have used all of your speaking time.',
       voice_unavailable:'Voice practice is temporarily unavailable.',
+      voice_end_pending:'The previous conversation is still closing. Try again in a moment.',
       course_not_available:'This lesson is currently unavailable.',
       course_purchase_required:'Your access to this course has ended.'})[error.message]||'Please try again in a moment.';
   }
@@ -241,16 +243,17 @@
     dialog.showModal();
   }
 
-  function speaking(c,product,onEnd=()=>{},language=pickLanguage(),question=''){
+  function speaking(c,product,onEnd=()=>{},language=pickLanguage(),question='',firstLesson=false){
     if(root.querySelector('.launch-voice'))return;
     const dialog=document.createElement('dialog');
     dialog.className='launch-tutor launch-voice';
-    dialog.innerHTML=`<h2>Practise speaking</h2><p>Use your microphone to take turns with your English coach.</p>
+    dialog.innerHTML=`<h2>${firstLesson?'Talk to AI':'Practise speaking'}</h2><p>Use your microphone to take turns with your English coach.</p>
       <p class="evo-launch-status" aria-live="polite"></p><audio autoplay></audio>
       <button class="primary" data-connect>Start conversation</button> <button class="secondary" data-close>End</button>`;
     root.append(dialog);dialog.showModal();
     const audio=dialog.querySelector('audio'),message=dialog.querySelector('.evo-launch-status');
     const start=dialog.querySelector('[data-connect]');
+    const end=dialog.querySelector('[data-close]');
     let pc,mic,lease,timer,heartbeat,closed=false;
     const closeMedia=()=>{
       clearInterval(timer);clearInterval(heartbeat);
@@ -259,14 +262,29 @@
     };
     const close=async()=>{
       if(closed)return;
-      closed=true;closeMedia();dialog.remove();
+      closed=true;closeMedia();start.disabled=end.disabled=true;
       window.removeEventListener('pagehide',close);
-      if(lease)await api(c,product,'voice-end',{id:lease.id}).catch(()=>{});
+      if(lease){
+        message.textContent='Ending conversation…';
+        await api(c,product,'voice-end',{id:lease.id}).catch(()=>{});
+      }
+      dialog.remove();
       onEnd();
     };
-    dialog.querySelector('[data-close]').onclick=()=>void close();
+    end.onclick=()=>void close();
     dialog.oncancel=event=>{event.preventDefault();void close();};
     window.addEventListener('pagehide',close,{once:true});
+    if(firstLesson){
+      start.disabled=true;
+      message.textContent='Checking your free speaking time…';
+      api(c,product,'state').then(state=>{
+        if(closed)return;
+        const seconds=Math.max(0,Number(state.voice_remaining)||0);
+        start.disabled=seconds<=0;
+        message.textContent=seconds>0?`${voiceTime(seconds)} free speaking time left in Lesson 1`:
+          'You have used your free speaking time for this lesson.';
+      }).catch(error=>{if(!closed)message.textContent=errors(error);});
+    }
     start.onclick=async()=>{
       start.disabled=true;message.textContent='Connecting…';
       try{
@@ -301,12 +319,15 @@
         const tick=()=>{
           const seconds=Math.ceil((deadline-performance.now())/1000);
           if(seconds<=0){void close();return;}
-          message.textContent=`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')} remaining`;
+          message.textContent=`${voiceTime(seconds)} remaining`;
         };
         tick();timer=setInterval(tick,250);
       }catch(error){
         closeMedia();if(lease)await api(c,product,'voice-end',{id:lease.id}).catch(()=>{});
-        lease=null;message.textContent=errors(error);start.disabled=false;
+        lease=null;
+        if(closed)return;
+        message.textContent=error.name==='NotAllowedError'?'Allow microphone access to start the conversation.':errors(error);
+        start.disabled=firstLesson&&error.message==='voice_limit_reached';
       }
     };
   }
@@ -382,8 +403,13 @@
       if(d.type==='evo-first-lesson-help'){
         const mode=['writing','dialogue','practice'].includes(d.mode)?d.mode:'help';
         const prompt=typeof d.question==='string'?d.question.slice(0,1500):'';
-        const question=mode==='help'&&prompt?'Help me understand this exercise: '+prompt:prompt;
-        tutor(c,product,question,{mode,language:typeof d.language==='string'?d.language:pickLanguage()});
+        const language=typeof d.language==='string'?d.language:pickLanguage();
+        if(mode==='help'){
+          const topic=catalog[product].topics[0];
+          speaking(c,product,undefined,language,`Lesson 1: ${topic}. ${prompt}`,true);
+          return;
+        }
+        tutor(c,product,prompt,{mode,language});
       }
       if(d.type==='evo-first-lesson-complete'&&d.level===products[product][0].split(' ')[0]){
         try{
