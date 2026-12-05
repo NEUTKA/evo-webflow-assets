@@ -78,6 +78,7 @@
       const details=await response.error.context?.json?.().catch(()=>null);
       const error=Error(details?.error||'request_failed');
       error.paymentId=details?.payment_id;
+      error.paid=details?.paid===true;
       throw error;
     }
     return response.data;
@@ -626,33 +627,85 @@
       const registration=await api(c,product,'onboard');
       if(!registration.ok)throw Error('account_not_ready');
     }
-    let current=paymentId||(previous?.product===product?previous.id:null);
-    const verify=async()=>{
+    let current=paymentId,provider=null,busy=false;
+    const bankName=()=>provider==='fastbank'?'Fast Bank':provider==='vtb'?'VTB Armenia':'the bank';
+    const paidWaiting='Payment received. Your access is being updated.';
+    const closed='The previous order is closed. Choose a payment method.';
+    function showChoices(note=''){
+      actions.innerHTML=(note?status(note):'')+(state.sales_enabled
+        ?button('fastbank','Pay with ArCa, Visa or Mastercard')+' '+button('vtb','Pay with MIR','secondary')
+        :status('Checkout will be available when this offer opens.'));
+    }
+    function showOrder(note,resume=null,paid=false){
+      actions.innerHTML=status(note)
+        +(resume?link(resume,'Continue previous payment')+' ':'')
+        +button('verify',paid?'Check payment status':'Change payment method','secondary');
+    }
+    async function findActive(){
+      const result=await invoke(c,'evo-one-time-payment-status',{action:'find_active',product});
+      current=result.active_payment?.payment_id||null;
+      provider=result.active_payment?.provider||null;
+      if(current){
+        const paid=result.active_payment.status==='paid';
+        showOrder(paid?paidWaiting:
+          `You have an open payment with ${bankName()}. You can change methods once the bank confirms the order is closed.`,null,paid);
+      }
+      return !!current;
+    }
+    function clearOrder(){
+      try{if(read(paymentKey,sessionStorage)?.id===current)sessionStorage.removeItem(paymentKey);}catch{}
+      if(current===paymentId){
+        const url=new URL(location.href);
+        url.searchParams.delete('payment');
+        url.searchParams.delete('payment_id');
+        url.searchParams.set('evo_product',product);
+        history.replaceState(history.state,'',url);
+      }
+      current=null;
+    }
+    async function verify(){
       if(!current)return;
-      const result=await invoke(c,'evo-one-time-payment-status',{payment_id:current});
-      if(result.paid&&result.processed){
-        const access=await api(c,product,'state');
-        if(!access.paid)throw Error('course_purchase_required');
-        sessionStorage.removeItem(paymentKey);
-        root.innerHTML=`<h1>Payment confirmed</h1>${link(route(product),product==='self-study'?'Open Self-study':'Continue your course')}`;
-        return;
+      actions.innerHTML=status('Checking the previous order with the bank…');
+      try{
+        const result=await invoke(c,'evo-one-time-payment-status',{payment_id:current,product});
+        provider=result.provider||provider;
+        if(result.paid){
+          const access=result.processed?await api(c,product,'state').catch(()=>null):null;
+          if(!access?.paid){showOrder(paidWaiting,null,true);return;}
+          clearOrder();
+          root.innerHTML=`<h1>Payment confirmed</h1>${link(route(product),product==='self-study'?'Open Self-study':'Continue your course')}`;
+          return;
+        }
+        if(['failed','canceled'].includes(result.status)){
+          clearOrder();
+          if(!await findActive())showChoices(closed);
+          return;
+        }
+        const resume=result.can_resume?bankUrl(result.checkout_url):null;
+        showOrder(`The previous order with ${bankName()} is still open. Check again once the bank closes it.`,resume);
+      }catch(error){
+        if(!current)showChoices(closed);
+        else if(error.paid)showOrder(paidWaiting,null,true);
+        else showOrder('We could not confirm the status of the previous order. Check again or contact support.');
       }
-      const resume=result.can_resume?bankUrl(result.checkout_url):null;
-      if(result.status==='failed')sessionStorage.removeItem(paymentKey);
-      root.innerHTML=`<h1>${escape(item(product))}</h1>${status(result.status==='failed'?'Payment was not completed.':'Waiting for payment confirmation.')}
-        ${resume?link(resume,'Continue payment'):''} ${result.status==='failed'?link(pricing(product),'Try again'):button('verify','Check payment status','secondary')}`;
-    };
-    actions.innerHTML=state.sales_enabled
-      ?button('fastbank','Pay with ArCa, Visa or Mastercard')+' '+button('vtb','Pay with MIR','secondary')
-      :status('Checkout will be available when this offer opens.');
-    action(async a=>{
-      if(a==='verify'){await verify();return;}
-      try{await openBank(c,product,a);}catch(error){
-        if(!error.paymentId)throw error;
-        current=error.paymentId;save(paymentKey,{id:current,product},sessionStorage);await verify();
-      }
+    }
+    action(async selected=>{
+      if(busy)return;
+      busy=true;
+      try{
+        if(selected==='verify'){await verify();return;}
+        try{await openBank(c,product,selected);}
+        catch(error){
+          if(error.paymentId){current=error.paymentId;await verify();}
+          else if(error.message==='pending_payment_requires_resolution'){
+            if(!await findActive())showChoices('Choose a payment method to try again.');
+          }else throw error;
+        }
+      }finally{busy=false;}
     });
     if(paymentId)await verify();
+    else try{if(!await findActive())showChoices();}
+    catch{showChoices();}
   }
 
   async function init(){
