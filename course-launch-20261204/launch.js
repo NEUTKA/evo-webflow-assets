@@ -36,7 +36,6 @@
   const materialsPath='/listening-c1-advanced';
   const pendingKey='evo.launch.placement.v1';
   const paymentKey='evo.launch.checkout.v1';
-  const checkoutIntentKey='evo.launch.course-buy.v1';
   const param=new URLSearchParams(location.search);
   const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const attr=escape;
@@ -47,7 +46,7 @@
   const firstLesson=product=>route(product)+'?lesson=1';
   const pricing=product=>`${checkoutPath}?evo_product=${product}`;
   const money=product=>product==='self-study'?'10,900 AMD':'10,000 AMD';
-  const signIn=(path,tab='signup')=>`/login?tab=${tab}&next=${encodeURIComponent(path)}`;
+  const signIn=path=>`/login?tab=signup&next=${encodeURIComponent(path)}`;
   const link=(path,label,kind='primary')=>`<a class="${kind}" href="${attr(path)}">${escape(label)}</a>`;
   const button=(action,label,kind='primary')=>`<button type="button" class="${kind}" data-launch-action="${action}">${escape(label)}</button>`;
   const priceCopy=product=>`${money(product)} once · Access for 90 days · 120 minutes of AI speaking practice`;
@@ -140,29 +139,6 @@
     if(!data?.payment_id||!destination)throw Error('checkout_unavailable');
     try{save(paymentKey,{id:data.payment_id,product},sessionStorage);}catch{}
     location.assign(destination);
-  }
-
-  async function buyCourse(c,product){
-    const {data}=await c.auth.getSession();
-    const user=data?.session?.user;
-    if(!user||user.is_anonymous){
-      // Reopen only an explicitly selected checkout after sign-in in this tab.
-      try{save(checkoutIntentKey,{product},sessionStorage);}catch{
-        location.assign(signIn(pricing(product),'login'));return;
-      }
-      location.assign(signIn(route(product)+'?buy=1','login'));
-      return;
-    }
-    try{
-      await api(c,product,'onboard');
-      const state=await api(c,product,'state');
-      if(state.paid){location.assign(route(product));return;}
-      if(!state.sales_enabled){location.assign(pricing(product));return;}
-      await openBank(c,product,'fastbank');
-    }catch(error){
-      const paymentId=typeof error.paymentId==='string'&&/^[a-f0-9-]{36}$/i.test(error.paymentId)?error.paymentId:null;
-      location.assign(pricing(product)+(paymentId?'&payment_id='+encodeURIComponent(paymentId):''));
-    }
   }
 
   function installCourseReviewExamples(){
@@ -459,15 +435,9 @@
     if(!Object.hasOwn(products,product)||product==='self-study')throw Error('invalid_product');
     root.innerHTML=status('Loading course…');
     const {c,user,signedIn}=await account();
+    const checkoutHref=new URL(pricing(product),location.origin).href;
     let state={};
     if(signedIn){
-      const checkoutIntent=read(checkoutIntentKey,sessionStorage);
-      if(param.get('buy')==='1'&&checkoutIntent?.product===product){
-        sessionStorage.removeItem(checkoutIntentKey);
-        root.innerHTML=status('Opening bank checkout…');
-        await buyCourse(c,product);
-        return;
-      }
       await api(c,product,'onboard');
       await savedPlacement(c,product);
       state=await api(c,product,'state');
@@ -480,13 +450,12 @@
     }
     const actions=root.querySelector('.evo-course-actions');
     if(!signedIn){
-      actions.innerHTML=link(signIn(firstLesson(product)),'Try Lesson 1 free')+' '+button('buy','Buy this course','secondary');
-      action(()=>buyCourse(c,product));
+      actions.innerHTML=link(signIn(firstLesson(product)),'Try Lesson 1 free')+' '+link(checkoutHref,'Buy this course','secondary');
       return;
     }
     function paint(){
-      actions.innerHTML=state.first_complete?button('buy','Buy this course')+' '+button('first','Review Lesson 1','secondary'):
-        button('first','Try Lesson 1 free')+' '+button('buy','Buy this course','secondary');
+      actions.innerHTML=state.first_complete?link(checkoutHref,'Buy this course')+' '+button('first','Review Lesson 1','secondary'):
+        button('first','Try Lesson 1 free')+' '+link(checkoutHref,'Buy this course','secondary');
     }
     const frame=document.createElement('iframe');
     const nonces=()=>crypto.randomUUID();
@@ -510,7 +479,6 @@
         .replaceAll('__EVO_FIRST_LESSON_CREDIT__',String(Boolean(state.first_complete)))
         .replace('__EVO_TRIAL_LANGUAGE__',JSON.stringify(pickLanguage())).replace('__EVO_TRIAL_TOKEN__',JSON.stringify(nonce))
         .replace('__EVO_TRIAL_USER__',JSON.stringify(user.id));
-      if(!paid)root.classList.add('evo-launch--first-lesson');
       window.__evoPaidCourse={product,frame};
       frame.addEventListener('load',()=>{
         const doc=frame.contentDocument;
@@ -547,7 +515,6 @@
           addTheoryButton();
           const mapButtons=main.querySelectorAll('.result .actions button[data-action="map"]');
           for(const duplicate of [...mapButtons].slice(1))duplicate.remove();
-          if(!paid)root.toggleAttribute('data-contextual-voice',!!main.querySelector('.question-ai'));
         };
         enhanceTask();
         const observer=new MutationObserver(enhanceTask);
@@ -557,18 +524,7 @@
           const outline=doc.querySelector('.trial-course-outline');
           if(outline){
             const buy=Object.assign(doc.createElement('a'),{
-              href:new URL(pricing(product),location.origin).href,target:'_top',textContent:'Buy this course'
-            });
-            let pending=false;
-            buy.addEventListener('click',async event=>{
-              if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
-              event.preventDefault();
-              if(pending)return;
-              pending=true;
-              buy.setAttribute('aria-busy','true');
-              try{await buyCourse(c,product);}
-              catch{location.assign(buy.href);}
-              finally{pending=false;buy.removeAttribute('aria-busy');}
+              href:checkoutHref,target:'_top',textContent:'Buy this course'
             });
             outline.append(buy);
             doc.addEventListener('click',event=>{
@@ -596,7 +552,7 @@
         }catch(error){showError(error);}
       }
     });
-    action(selected=>selected==='buy'?buyCourse(c,product):lesson(false));
+    action(()=>lesson(false));
     if(param.get('lesson')==='1')await lesson(false);
   }
 
