@@ -1,10 +1,15 @@
 (() => {
   'use strict';
   const home = document.getElementById('evo-level-first-home');
-  const tools = home?.querySelector('.tools');
-  const flashcards = tools?.querySelector('[data-copy="cards"]')?.closest('section');
-  const guide = tools?.querySelector('[data-video]')?.closest('section');
-  if (!flashcards || !guide || tools.querySelector('.ehd-assistant')) return;
+  const flashcards = home?.querySelector('.tools [data-copy="cards"]')?.closest('section');
+  const catalog = home?.querySelector('#evo-home-courses');
+  if (!flashcards || !catalog || home.querySelector('#evo-home-demos')) return;
+
+  const tools = document.createElement('div');
+  tools.id = 'evo-home-demos';
+  tools.className = 'tools ehd-tools';
+  flashcards.parentElement.classList.add('ehd-guide');
+  catalog.before(tools);
 
   const translations = [
     {lang:'ru', label:'Русский', text:'Давай встретимся после занятий.'},
@@ -16,28 +21,37 @@
     en:{assistant:'Practise with an AI assistant', description:'Ask about an exercise or practise a conversation in English.',
       translationDemo:'Translation demo', voiceDemo:'Voice assistant demo', replay:'Replay', languages:'Translation languages',
       translate:'Translate to', save:'Save to cards', saved:'Saved ✓', ask:'Ask AI', open:'Talk to AI', close:'Close demo',
+      exercise:'Try an A1 exercise', lesson:'A1 · Lesson 1', answers:'Answer choices', check:'Check', correct:'Correct!', retry:'Try again',
+      rule:'Use am with I, is with he, she or it, and are with you, we or they.', openLesson:'Open free Lesson 1',
       ready:'Ready to talk', listening:'Listening…', thinking:'Thinking…', speaking:'Speaking…', finished:'Example complete'},
     ru:{assistant:'Практикуйтесь с AI-ассистентом', description:'Задайте вопрос по упражнению или потренируйтесь говорить по-английски.',
       translationDemo:'Демо перевода', voiceDemo:'Демо голосового ассистента', replay:'Повторить', languages:'Языки перевода',
       translate:'Перевод на', save:'Сохранить в карточки', saved:'Сохранено ✓', ask:'Спросить AI', open:'Talk to AI', close:'Закрыть демо',
+      exercise:'Попробуйте задание A1', lesson:'A1 · Урок 1', answers:'Варианты ответа', check:'Проверить', correct:'Верно!', retry:'Попробуйте ещё раз',
+      rule:'С I используем am, с he, she, it — is, а с you, we, they — are.', openLesson:'Открыть бесплатный урок 1',
       ready:'Можно говорить', listening:'Слушаю…', thinking:'Думаю…', speaking:'Отвечаю…', finished:'Пример завершён'},
     hy:{assistant:'Պարապեք AI օգնականի հետ', description:'Հարցրեք վարժության մասին կամ փորձեք անգլերեն զրույց վարել։',
       translationDemo:'Թարգմանության ցուցադրում', voiceDemo:'Ձայնային օգնականի ցուցադրում', replay:'Կրկնել', languages:'Թարգմանության լեզուներ',
       translate:'Թարգմանել', save:'Պահել բառաքարտերում', saved:'Պահված է ✓', ask:'Հարցնել AI-ին', open:'Talk to AI', close:'Փակել ցուցադրումը',
+      exercise:'Փորձեք A1 վարժությունը', lesson:'A1 · Դաս 1', answers:'Պատասխանի տարբերակներ', check:'Ստուգել', correct:'Ճիշտ է։', retry:'Փորձեք կրկին',
+      rule:'I-ի հետ գործածվում է am, he, she, it-ի հետ՝ is, իսկ you, we, they-ի հետ՝ are։', openLesson:'Բացել անվճար առաջին դասը',
       ready:'Կարող եք խոսել', listening:'Լսում եմ…', thinking:'Մտածում եմ…', speaking:'Պատասխանում եմ…', finished:'Օրինակն ավարտված է'},
   };
   const samples = {
     conversation:['Could I have a coffee, please?','Of course. Would you like milk with it?'],
     selection:['What does “after class” mean?','It means after the lesson has finished.'],
   };
+  // A1, Introduce yourself, item 1-2 in the course's published first-lesson bundle.
+  const exercise = {prompt:'I ___ Anna.', options:['is','are','am'], answer:'am', solution:'I am Anna.'};
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let words = copy[home.lang] || copy.en;
 
   const style = document.createElement('style');
   style.textContent = `
-    #evo-level-first-home .tools.ehd-tools{grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;gap:12px}
+    #evo-level-first-home .tools.ehd-tools{order:0;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;gap:12px;scroll-margin-block-start:85px}
+    #evo-level-first-home .tools.ehd-guide{grid-template-columns:minmax(0,1fr)}
     #evo-level-first-home .ehd-tools > section{min-width:0}
-    #evo-level-first-home .ehd-tools > section:last-child{align-self:start;background:#fff}
+    #evo-level-first-home .ehd-tools > section.ehd-assistant{background:#fff}
     #evo-level-first-home .ehd-tools .ehd-stage{margin-block:14px 0;padding:12px;border:1px solid #d2dff4;border-radius:14px;min-width:0;background:#eef4ff;text-align:start}
     #evo-level-first-home .ehd-tools .ehd-stage [hidden]{display:none!important}
     #evo-level-first-home .ehd-tools .ehd-label{margin:0 0 9px;color:#3d5376;font-size:12px;font-weight:750}
@@ -56,6 +70,21 @@
     #evo-level-first-home .tools.ehd-tools .ehd-control[aria-pressed=true]{border-color:#264bda;background:#264bda;color:#fff}
     #evo-level-first-home .tools.ehd-tools .ehd-save[data-saved]{border-color:#95cfb7;background:#e9f8f1;color:#07583e}
     #evo-level-first-home .tools.ehd-tools .ehd-replay{margin-block-start:9px}
+    #evo-level-first-home .ehd-tools .ehd-exercise{display:flex;flex-direction:column}
+    #evo-level-first-home .ehd-tools .ehd-lesson-name{font-size:14px;font-weight:650}
+    #evo-level-first-home .ehd-tools .ehd-question{margin:0 0 11px;color:#142044;font-size:clamp(19px,2.4vw,25px);font-weight:800}
+    #evo-level-first-home .ehd-options{display:grid;gap:6px}
+    #evo-level-first-home .tools.ehd-tools .ehd-option{display:flex;align-items:center;gap:8px;min-height:37px;width:100%;text-align:start;font-size:14px}
+    #evo-level-first-home .ehd-option-key{display:inline-grid;place-items:center;width:22px;height:22px;flex:none;border:1px solid #c5d5ef;border-radius:6px;background:#eef4ff;color:#234389;font-size:11px}
+    #evo-level-first-home .tools.ehd-tools .ehd-option[data-graded="correct"]{border-color:#70bca0;background:#e3f6ef;color:#07583e}
+    #evo-level-first-home .tools.ehd-tools .ehd-option[data-graded="incorrect"]{border-color:#dda49c;background:#fff0ee;color:#862822}
+    #evo-level-first-home .ehd-exercise-actions{display:flex;gap:6px;flex-wrap:wrap;margin-block-start:9px}
+    #evo-level-first-home .tools.ehd-tools .ehd-check{border-color:#254bdc;background:#254bdc;color:#fff}
+    #evo-level-first-home .tools.ehd-tools .ehd-check:disabled{border-color:#c5d5ef;background:#e6edff;color:#52648b;cursor:default}
+    #evo-level-first-home .ehd-tools .ehd-feedback{display:grid;gap:3px;min-height:65px;margin:10px 0 0;font-size:12px;line-height:1.4;color:#405577}
+    #evo-level-first-home .ehd-feedback[data-result="correct"] .ehd-verdict{color:#07583e}
+    #evo-level-first-home .ehd-feedback[data-result="incorrect"] .ehd-verdict{color:#862822}
+    #evo-level-first-home .ehd-tools .ehd-lesson-link{display:inline-flex;align-items:center;align-self:start;font-weight:750;min-height:44px;margin-block-start:auto;color:#234389;text-underline-offset:3px}
     #evo-level-first-home .ehd-tools .ehd-voice{--ehd-cyan:#baf4ff;background:radial-gradient(ellipse at 50% 30%,#13374c,#081b2b 59%,#06141e);border-color:#24485d;color:#e7f9ff}
     #evo-level-first-home .ehd-tools .ehd-voice .ehd-label{color:var(--ehd-cyan)}
     #evo-level-first-home .ehd-voice-frame{min-height:194px;display:grid;align-items:center}
@@ -69,7 +98,7 @@
     #evo-level-first-home .ehd-voice:is([data-phase="listening"],[data-phase="speaking"]) .ehd-panel-orb{animation:ehd-voice-breathe .82s ease-in-out 2}
     @keyframes ehd-voice-breathe{50%{transform:scale(1.1);filter:brightness(1.16)}}
     #evo-level-first-home .ehd-tools .ehd-voice-status{margin:0;color:var(--ehd-cyan);font-size:12px;font-weight:750;min-height:19px;text-align:center}
-    #evo-level-first-home .ehd-transcript{align-self:end;width:100%;min-width:0;min-height:93px;display:grid;align-content:center;gap:5px}
+    #evo-level-first-home .ehd-transcript{align-self:end;width:min(100%,460px);min-width:0;min-height:93px;display:grid;align-content:center;gap:5px}
     #evo-level-first-home .ehd-tools p.ehd-message{margin:0;padding:5px 8px;border-radius:8px;background:#17354a;color:#f3fbff;font-size:12px;line-height:1.45}
     #evo-level-first-home .ehd-tools p.ehd-message + p.ehd-message{background:#11334b;border-inline-start:2px solid #76deee}
     #evo-level-first-home .ehd-voice:is([data-phase="ready"],[data-phase="listening"]) .ehd-message,#evo-level-first-home .ehd-voice[data-phase="thinking"] .ehd-message + .ehd-message{visibility:hidden}
@@ -85,7 +114,20 @@
     @media(prefers-reduced-motion:reduce){#evo-level-first-home .ehd-tools *,#evo-level-first-home .ehd-tools *::after{animation:none!important;transition:none!important}}
   `;
   document.head.append(style);
-  tools.classList.add('ehd-tools');
+
+  const exerciseDemo = document.createElement('section');
+  exerciseDemo.className = 'ehd-exercise';
+  exerciseDemo.innerHTML = `
+    <h2 data-ehd="exercise"></h2><p class="ehd-lesson-name" lang="en">Introduce yourself</p>
+    <div class="ehd-stage ehd-exercise-stage">
+      <p class="ehd-label" data-ehd="lesson"></p>
+      <p class="ehd-question" lang="en" dir="ltr">${exercise.prompt}</p>
+      <div class="ehd-options" role="group">${exercise.options.map((option,index)=>`<button type="button" class="ehd-control ehd-option" data-choice="${option}" lang="en" aria-pressed="false"><span class="ehd-option-key" aria-hidden="true">${index+1}</span>${option}</button>`).join('')}</div>
+      <div class="ehd-exercise-actions"><button type="button" class="ehd-control ehd-check" data-ehd="check" disabled></button><button type="button" class="ehd-control ehd-try-again" data-ehd="replay"></button></div>
+      <div class="ehd-feedback" aria-live="off"><strong class="ehd-verdict"></strong><span class="ehd-solution" lang="en" dir="ltr"></span><span class="ehd-rule"></span></div>
+    </div>
+    <a class="ehd-lesson-link" href="/a1-course-preview?lesson=1" data-ehd="openLesson"></a>`;
+  tools.append(exerciseDemo,flashcards);
 
   const translationDemo = document.createElement('div');
   translationDemo.className = 'ehd-stage ehd-translate';
@@ -123,7 +165,7 @@
         <button class="ehd-control ehd-close" type="button" data-ehd="close" hidden></button>
       </div>
     </div>`;
-  guide.before(assistant);
+  tools.append(assistant);
 
   const popupText = translationDemo.querySelector('.ehd-result');
   const language = translationDemo.querySelector('.ehd-language');
@@ -135,22 +177,73 @@
   const panel = voice.querySelector('.ehd-voice-panel');
   const status = voice.querySelector('.ehd-voice-status');
   const [spoken, reply] = voice.querySelectorAll('.ehd-message');
+  const choices = exerciseDemo.querySelector('.ehd-options');
+  const choiceButtons = [...choices.querySelectorAll('.ehd-option')];
+  const check = exerciseDemo.querySelector('.ehd-check');
+  const feedback = exerciseDemo.querySelector('.ehd-feedback');
+  const verdict = feedback.querySelector('.ehd-verdict');
+  const solution = feedback.querySelector('.ehd-solution');
+  const rule = feedback.querySelector('.ehd-rule');
 
   let translationTimers = [];
   let voiceTimers = [];
+  let exerciseTimers = [];
   let translationInteracted = false;
   let voiceInteracted = false;
+  let exerciseInteracted = false;
+  let choice = '';
+  let result = '';
 
   function localize() {
     words = copy[home.lang] || copy.en;
     const lang = Object.hasOwn(copy,home.lang) ? home.lang : 'en';
-    for (const region of [translationDemo,assistant]) {
+    for (const region of [exerciseDemo,translationDemo,assistant]) {
       region.lang = lang;
       region.querySelectorAll('[data-ehd]').forEach(node=>{ node.textContent = words[node.dataset.ehd]; });
     }
+    choices.setAttribute('aria-label',words.answers);
+    updateExercise();
     languages.setAttribute('aria-label',words.languages);
     save.textContent = save.hasAttribute('data-saved') ? words.saved : words.save;
     status.textContent = words[voice.dataset.phase] || '';
+  }
+
+  function updateExercise() {
+    for (const button of choiceButtons) {
+      const option = button.dataset.choice;
+      button.setAttribute('aria-pressed',String(option===choice));
+      if (result && option===exercise.answer) button.dataset.graded = 'correct';
+      else if (result==='incorrect' && option===choice) button.dataset.graded = 'incorrect';
+      else delete button.dataset.graded;
+    }
+    check.disabled = !choice || Boolean(result);
+    feedback.dataset.result = result;
+    verdict.textContent = result ? words[result==='correct'?'correct':'retry'] : '';
+    solution.textContent = result ? exercise.solution : '';
+    rule.textContent = result ? words.rule : '';
+  }
+
+  function choose(option) {
+    choice = option;
+    result = '';
+    updateExercise();
+  }
+
+  function grade() {
+    result = choice===exercise.answer ? 'correct' : 'incorrect';
+    updateExercise();
+  }
+
+  function playExercise() {
+    exerciseTimers.forEach(clearTimeout);
+    feedback.setAttribute('aria-live','off');
+    choose('');
+    if (motion.matches) {
+      choose(exercise.answer);
+      grade();
+      return;
+    }
+    exerciseTimers = [setTimeout(()=>choose(exercise.answer),650),setTimeout(grade,1580)];
   }
 
   function setTranslation(index) {
@@ -226,6 +319,20 @@
   });
   open.addEventListener('click',()=>{ voiceInteracted = true; playVoice(samples.conversation); });
   close.addEventListener('click',()=>{ voiceInteracted = true; voiceTimers.forEach(clearTimeout); setVoice('idle'); open.focus(); });
+  choices.addEventListener('click',event=>{
+    const selected = event.target.closest('[data-choice]');
+    if (!selected) return;
+    exerciseInteracted = true;
+    exerciseTimers.forEach(clearTimeout);
+    choose(selected.dataset.choice);
+  });
+  check.addEventListener('click',()=>{
+    exerciseInteracted = true;
+    exerciseTimers.forEach(clearTimeout);
+    feedback.setAttribute('aria-live','polite');
+    grade();
+  });
+  exerciseDemo.querySelector('.ehd-try-again').addEventListener('click',()=>{ exerciseInteracted = true; playExercise(); });
 
   localize();
   setTranslation(0);
@@ -234,10 +341,12 @@
     const onView = new IntersectionObserver(entries=>{
       entries.filter(entry=>entry.isIntersecting).forEach(entry=>{
         onView.unobserve(entry.target);
+        if (entry.target === exerciseDemo && !exerciseInteracted) playExercise();
         if (entry.target === translationDemo && !translationInteracted) playTranslation();
         if (entry.target === voice && !voiceInteracted) playVoice(samples.conversation);
       });
     },{threshold:0.3});
+    onView.observe(exerciseDemo);
     onView.observe(translationDemo);
     onView.observe(voice);
   }
