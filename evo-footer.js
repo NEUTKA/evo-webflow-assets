@@ -26,7 +26,7 @@
   }
   function collect(doc = document, focused = null, selection = '') {
     const location = doc.location || global.location;
-    if (/\/(?:personal-account|student-dashboard|teacher-dashboard|login|billing|checkout|payment)(?:\/|$)/.test(location.pathname)) return null;
+    if (/\/(?:personal-account|courses-account|student-dashboard|teacher-dashboard|login|billing|checkout|payment)(?:\/|$)/.test(location.pathname)) return null;
     const explicit = doc.querySelector('[data-evo-ai-context]');
     const theory = doc.querySelector('[data-evo-theory]');
     const keyed = doc.querySelector('[data-evo-writing-key],[data-evo-reading-key]');
@@ -1559,7 +1559,12 @@ function evoAllowStudentApps() {
 
                 let latestSession = null;
                 let latestRole = '';
+                let hasPurchasedCourses = false;
+                let accountRequest = 0;
                 const ACCOUNT_HOME_KEY = 'evo.account.home';
+                const COURSE_ACCOUNT = '/courses-account';
+                const optedIntoSelfStudy = () =>
+                    new URLSearchParams(window.location.search).get('workspace') === 'self-study';
 
                 const rememberAccountHome = (path) => {
                     const normalized = evoNormalizePath(path);
@@ -1592,10 +1597,12 @@ function evoAllowStudentApps() {
                     const path = evoNormalizePath(window.location.pathname);
 
                     if (path.indexOf('/student-dashboard') === 0) return '/student-dashboard';
-                    if (path.indexOf('/personal-account') === 0) return '/personal-account';
                     if (path.indexOf('/teacher-dashboard') === 0) return '/teacher-dashboard';
 
                     if (latestRole === 'teacher') return '/teacher-dashboard';
+                    if (path === '/personal-account' && optedIntoSelfStudy()) return '/personal-account?workspace=self-study';
+                    if (hasPurchasedCourses) return COURSE_ACCOUNT;
+                    if (path.indexOf('/personal-account') === 0) return '/personal-account';
 
                     const remembered = getRememberedAccountHome();
                     if (
@@ -1617,6 +1624,13 @@ function evoAllowStudentApps() {
                     document.querySelectorAll('[data-auth="account"]').forEach(link => {
                         if (link.tagName === 'A') {
                             link.setAttribute('href', href);
+                        }
+                        if (!link.childElementCount && /^personal account$/i.test(link.textContent.trim())) {
+                            link.__evoPersonalAccountLabel ||= link.textContent;
+                        }
+                        if (link.__evoPersonalAccountLabel) {
+                            const label = href === COURSE_ACCOUNT ? 'My Courses' : link.__evoPersonalAccountLabel;
+                            if (link.textContent !== label) link.textContent = label;
                         }
 
                         if (link.__evoAccountLinkBound) return;
@@ -1643,25 +1657,36 @@ function evoAllowStudentApps() {
                     });
                 };
 
-                const refreshRole = async (user) => {
-                    latestRole = '';
-
-                    if (!user) {
-                        syncAccountLinks();
-                        return;
+                const refreshAccount = async (user) => {
+                    const request = ++accountRequest;
+                    if (!user || user.is_anonymous) return;
+                    const [profile, access] = await Promise.allSettled([
+                        evoGetProfile(sb, user.id),
+                        sb.rpc('evo_get_access_status')
+                    ]);
+                    const role = profile.status === 'fulfilled' ? profile.value?.role || '' : '';
+                    const purchases = access.status === 'fulfilled' && !access.value.error
+                        ? access.value.data?.purchased_courses : null;
+                    let courseAccountAvailable = role !== 'teacher' && Array.isArray(purchases) && purchases.length > 0;
+                    if (courseAccountAvailable && evoNormalizePath(window.location.pathname) !== COURSE_ACCOUNT) {
+                        try {
+                            const destination = await fetch(COURSE_ACCOUNT, { method: 'HEAD', cache: 'no-cache' });
+                            courseAccountAvailable = destination.ok && !destination.redirected;
+                        } catch { courseAccountAvailable = false; }
                     }
-
-                    try {
-                        const profile = await evoGetProfile(sb, user.id);
-                        latestRole = profile?.role || '';
-                    } catch (err) {
-                        console.warn('[auth-ui] profile role check:', err?.message || err);
-                    }
-
+                    if (request !== accountRequest || latestSession?.user?.id !== user.id) return;
+                    latestRole = role;
+                    hasPurchasedCourses = courseAccountAvailable;
                     syncAccountLinks();
+                    if (evoNormalizePath(window.location.pathname) === '/personal-account' &&
+                        getAccountHref() === COURSE_ACCOUNT) evoRedirectTo(COURSE_ACCOUNT);
                 };
 
                 const apply = (session) => {
+                    if (latestSession?.user?.id !== session?.user?.id) {
+                        latestRole = '';
+                        hasPurchasedCourses = false;
+                    }
                     latestSession = session || null;
                     rememberAccountHome(window.location.pathname);
                     const root = document.documentElement;
@@ -1671,7 +1696,7 @@ function evoAllowStudentApps() {
                     try { localStorage.setItem("auth.last", logged ? "in" : "out"); } catch { }
                     document.getElementById("auth-guard")?.remove();
                     syncAccountLinks();
-                    refreshRole(logged ? session.user : null);
+                    void refreshAccount(logged ? session.user : null);
                 };
 
                 try {

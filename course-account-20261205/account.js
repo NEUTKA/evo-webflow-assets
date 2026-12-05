@@ -21,39 +21,48 @@
       login: 'Log in', logOut: 'Log out', signedOut: 'Log in to see your courses, progress and flashcards.',
       confirm: 'Confirm your email to open your course account.', unavailable: 'Could not load your account.',
       reload: 'Try again', continue: 'Continue course', expires: 'Access until', voice: 'Speaking time left',
+      paid: 'Amount paid', term: 'Access period', remaining: 'Days left',
+      days: count => `${count} ${count === 1 ? 'day' : 'days'}`,
+      speaking: (minutes, seconds) => `${minutes} min ${String(seconds).padStart(2, '0')} sec`,
       progress: (done, total) => `${done} of ${total} completed`, noCourses: 'You have no active course purchases.',
       browse: 'Explore courses', cardAccess: 'Flashcards are included with an active course.',
       cardError: 'Could not load your flashcards.', password: 'Change password',
       newPassword: 'New password', confirmPassword: 'Confirm password', savePassword: 'Save password',
       minLength: 'Use at least six characters.', mismatch: 'The passwords do not match.',
       saved: 'Password updated.', saveError: 'Could not update your password. Sign in again and retry.',
-      saving: 'Saving…', billing: 'Billing and payments',
+      saving: 'Saving…', billing: 'Billing and payments', selfStudy: 'Self-study account',
     },
     ru: {
       title: 'Мои курсы', cards: 'Карточки', settings: 'Настройки аккаунта', loading: 'Загружаем личный кабинет…',
       login: 'Войти', logOut: 'Выйти', signedOut: 'Войдите, чтобы открыть свои курсы, прогресс и карточки.',
       confirm: 'Подтвердите почту, чтобы открыть кабинет курсов.', unavailable: 'Не удалось загрузить кабинет.',
-      reload: 'Попробовать снова', continue: 'Продолжить курс', expires: 'Доступ до', voice: 'Остаток времени с AI',
+      reload: 'Попробовать снова', continue: 'Продолжить курс', expires: 'Доступ до', voice: 'Голосовое время с AI',
+      paid: 'Оплачено', term: 'Срок доступа', remaining: 'Осталось дней',
+      days: count => `${count} дн.`,
+      speaking: (minutes, seconds) => `${minutes} мин ${String(seconds).padStart(2, '0')} сек`,
       progress: (done, total) => `Завершено ${done} из ${total}`, noCourses: 'У вас нет активных покупок курсов.',
       browse: 'Выбрать курс', cardAccess: 'Карточки доступны с активным курсом.',
       cardError: 'Не удалось загрузить карточки.', password: 'Сменить пароль',
       newPassword: 'Новый пароль', confirmPassword: 'Подтвердите пароль', savePassword: 'Сохранить пароль',
       minLength: 'Используйте не менее шести символов.', mismatch: 'Пароли не совпадают.',
       saved: 'Пароль обновлён.', saveError: 'Не удалось обновить пароль. Войдите заново и повторите попытку.',
-      saving: 'Сохраняем…', billing: 'Платежи и доступ',
+      saving: 'Сохраняем…', billing: 'Платежи и доступ', selfStudy: 'Кабинет Self-study',
     },
     hy: {
       title: 'Իմ դասընթացները', cards: 'Քարտեր', settings: 'Հաշվի կարգավորումներ', loading: 'Անձնական էջը բեռնվում է…',
       login: 'Մուտք գործել', logOut: 'Դուրս գալ', signedOut: 'Մուտք գործեք՝ ձեր դասընթացները, առաջընթացը և քարտերը տեսնելու համար։',
       confirm: 'Հաստատեք էլ․ փոստի հասցեն՝ ձեր դասընթացները բացելու համար։', unavailable: 'Չհաջողվեց բեռնել անձնական էջը։',
       reload: 'Կրկին փորձել', continue: 'Շարունակել դասընթացը', expires: 'Հասանելի է մինչև', voice: 'Խոսելու մնացած ժամանակը',
+      paid: 'Վճարված գումար', term: 'Հասանելիության ժամկետ', remaining: 'Մնացած օրեր',
+      days: count => `${count} օր`,
+      speaking: (minutes, seconds) => `${minutes} ր ${String(seconds).padStart(2, '0')} վ`,
       progress: (done, total) => `Ավարտված է ${done}-ը ${total}-ից`, noCourses: 'Դուք ակտիվ գնված դասընթացներ չունեք։',
       browse: 'Ընտրել դասընթաց', cardAccess: 'Քարտերը հասանելի են ակտիվ դասընթացի դեպքում։',
       cardError: 'Չհաջողվեց բեռնել քարտերը։', password: 'Փոխել գաղտնաբառը',
       newPassword: 'Նոր գաղտնաբառ', confirmPassword: 'Հաստատեք գաղտնաբառը', savePassword: 'Պահպանել գաղտնաբառը',
       minLength: 'Օգտագործեք առնվազն վեց նիշ։', mismatch: 'Գաղտնաբառերը չեն համընկնում։',
       saved: 'Գաղտնաբառը թարմացվել է։', saveError: 'Չհաջողվեց թարմացնել գաղտնաբառը։ Կրկին մուտք գործեք և փորձեք։',
-      saving: 'Պահպանվում է…', billing: 'Վճարումներ և հասանելիություն',
+      saving: 'Պահպանվում է…', billing: 'Վճարումներ և հասանելիություն', selfStudy: 'Self-study անձնական էջ',
     },
   };
   const language = (() => {
@@ -70,10 +79,10 @@
 
   const escape = value => String(value ?? '').replace(/[&<>"']/g, character =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
-  const login = '/login?tab=login&next=' + encodeURIComponent('/course-account');
+  const login = '/login?tab=login&next=' + encodeURIComponent('/courses-account');
   const courseIndex = Object.entries(products);
   const tabCopy = { courses: t.title, cards: t.cards, settings: t.settings };
-  let client, user, courses = [], cardStudy, tab = 'courses', viewVersion = 0, cardLibrary;
+  let client, user, courses = [], cardStudy, tab = 'courses', viewVersion = 0, cardLibrary, legacyAccess = false;
 
   function status(message, action = '') {
     root.innerHTML = `<h1>${t.title}</h1><div class="eca-status"><p role="status">${escape(message)}</p>${action}</div>`;
@@ -84,19 +93,13 @@
       const started = Date.now();
       const poll = () => {
         const ready = [window.supabaseClient, window.evoSupabase, window.supabase, window.sb]
-          .find(candidate => candidate?.auth?.getUser && candidate?.functions?.invoke);
+          .find(candidate => candidate?.auth?.getUser && candidate?.rpc);
         if (ready) resolve(ready);
         else if (Date.now() - started > 10000) reject(Error('Client not available'));
         else setTimeout(poll, 100);
       };
       poll();
     });
-  }
-
-  async function courseState(product) {
-    const { data, error } = await client.functions.invoke('evo-course-launch', { body: { product, action: 'state' } });
-    if (error || data?.ok !== true) throw error || Error('Course state unavailable');
-    return data;
   }
 
   function completedLessons(state, saved, total) {
@@ -113,11 +116,17 @@
     const date = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeZone: 'Asia/Yerevan' })
       .format(new Date(state.ends_at));
     const seconds = Math.max(0, Math.floor(Number(state.voice_remaining) || 0));
-    const speaking = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    const cost = new Intl.NumberFormat(language).format(state.amount_amd) + ' AMD';
     return `<article class="eca-course">
       <h2>${name}</h2>
       <label>${t.progress(completed, total)}<progress value="${completed}" max="${total}"></progress></label>
-      <dl><div><dt>${t.expires}</dt><dd>${date}</dd></div><div><dt>${t.voice}</dt><dd>${speaking}</dd></div></dl>
+      <dl>
+        <div><dt>${t.paid}</dt><dd>${cost}</dd></div>
+        <div><dt>${t.term}</dt><dd>${t.days(state.access_days)}</dd></div>
+        <div><dt>${t.expires}</dt><dd>${date}</dd></div>
+        <div><dt>${t.remaining}</dt><dd>${new Intl.NumberFormat(language).format(state.days_left)}</dd></div>
+        <div><dt>${t.voice}</dt><dd>${t.speaking(Math.floor(seconds / 60), seconds % 60)}</dd></div>
+      </dl>
       <a class="eca-primary" href="${route}">${t.continue}</a>
     </article>`;
   }
@@ -180,6 +189,7 @@
         <p role="status"></p>
       </form>
       <a href="/billing">${t.billing}</a>
+      ${legacyAccess ? `<p><a href="/personal-account?workspace=self-study">${t.selfStudy}</a></p>` : ''}
     </div>`;
     const form = panel.querySelector('form');
     form.onsubmit = async event => {
@@ -258,8 +268,8 @@
     client.auth.onAuthStateChange?.((event, session) => {
       if (event === 'SIGNED_OUT' || (session?.user?.id && session.user.id !== user?.id)) signedOut();
     });
-    const [states, progress, catalog] = await Promise.all([
-      Promise.all(courseIndex.map(async ([product]) => ({ product, state: await courseState(product) }))),
+    const [access, progress, catalog] = await Promise.all([
+      client.rpc('evo_get_access_status'),
       client.from('user_course_state').select('course_id,payload').eq('user_id', user.id)
         .in('course_id', courseIndex.map(([, [id]]) => id)),
       fetch(asset('../course-launch-20261204/catalog.json'), { credentials: 'omit' }).then(response => {
@@ -268,9 +278,12 @@
       }),
     ]);
     if (version !== viewVersion) return;
+    if (access.error || !Array.isArray(access.data?.purchased_courses)) throw Error('Course access unavailable');
     if (progress.error) throw progress.error;
+    legacyAccess = access.data.has_access === true;
     const byId = new Map((progress.data || []).map(row => [row.course_id, row]));
-    courses = states.filter(({ state }) => state.paid).map(({ product, state }) => {
+    courses = access.data.purchased_courses.filter(state => Object.hasOwn(products, state.product)).map(state => {
+      const product = state.product;
       const total = catalog[product].topics.length;
       return { product, state, total, completed: completedLessons(state, byId.get(products[product][0]), total) };
     });
