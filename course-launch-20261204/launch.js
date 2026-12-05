@@ -36,6 +36,7 @@
   const materialsPath='/listening-c1-advanced';
   const pendingKey='evo.launch.placement.v1';
   const paymentKey='evo.launch.checkout.v1';
+  const checkoutIntentKey='evo.launch.course-buy.v1';
   const param=new URLSearchParams(location.search);
   const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const attr=escape;
@@ -46,7 +47,7 @@
   const firstLesson=product=>route(product)+'?lesson=1';
   const pricing=product=>`${checkoutPath}?evo_product=${product}`;
   const money=product=>product==='self-study'?'10,900 AMD':'10,000 AMD';
-  const signIn=path=>`/login?tab=signup&next=${encodeURIComponent(path)}`;
+  const signIn=(path,tab='signup')=>`/login?tab=${tab}&next=${encodeURIComponent(path)}`;
   const link=(path,label,kind='primary')=>`<a class="${kind}" href="${attr(path)}">${escape(label)}</a>`;
   const button=(action,label,kind='primary')=>`<button type="button" class="${kind}" data-launch-action="${action}">${escape(label)}</button>`;
   const priceCopy=product=>`${money(product)} once · Access for 90 days · 120 minutes of AI speaking practice`;
@@ -106,6 +107,7 @@
       voice_already_running:'End your other conversation before starting a new one.',
       voice_limit_reached:'You have used all of your speaking time.',
       voice_unavailable:'Voice practice is temporarily unavailable.',
+      checkout_unavailable:'Bank checkout is temporarily unavailable. Choose a payment method to try again.',
       course_not_available:'This lesson is currently unavailable.',
       course_purchase_required:'Your access to this course has ended.'})[error.message]||'Please try again in a moment.';
   }
@@ -122,6 +124,138 @@
       try{await fn(selected.dataset.launchAction);}catch(error){showError(error);}
       finally{selected.disabled=false;}
     };
+  }
+
+  function bankUrl(value){
+    try{
+      const url=new URL(value);
+      return url.protocol==='https:'&&['epg.arca.am','payment.vtb.am','gatepaysecure.com'].includes(url.hostname)
+        &&!url.username&&!url.password&&!url.port?url.href:null;
+    }catch{return null;}
+  }
+
+  async function openBank(c,product,provider){
+    const data=await invoke(c,'evo-create-one-time-checkout',{provider,plan_key:'evo_launch_'+product});
+    const destination=bankUrl(data?.checkout_url);
+    if(!data?.payment_id||!destination)throw Error('checkout_unavailable');
+    try{save(paymentKey,{id:data.payment_id,product},sessionStorage);}catch{}
+    location.assign(destination);
+  }
+
+  async function buyCourse(c,product){
+    const {data}=await c.auth.getSession();
+    const user=data?.session?.user;
+    if(!user||user.is_anonymous){
+      // Reopen only an explicitly selected checkout after sign-in in this tab.
+      try{save(checkoutIntentKey,{product},sessionStorage);}catch{
+        location.assign(signIn(pricing(product),'login'));return;
+      }
+      location.assign(signIn(route(product)+'?buy=1','login'));
+      return;
+    }
+    try{
+      await api(c,product,'onboard');
+      const state=await api(c,product,'state');
+      if(state.paid){location.assign(route(product));return;}
+      if(!state.sales_enabled){location.assign(pricing(product));return;}
+      await openBank(c,product,'fastbank');
+    }catch(error){
+      const paymentId=typeof error.paymentId==='string'&&/^[a-f0-9-]{36}$/i.test(error.paymentId)?error.paymentId:null;
+      location.assign(pricing(product)+(paymentId?'&payment_id='+encodeURIComponent(paymentId):''));
+    }
+  }
+
+  function installCourseReviewExamples(){
+    const normalize=value=>String(value??'').normalize('NFKC').replace(/\s+/gu,' ').trim();
+    const matches=(example,text)=>!!normalize(example)&&normalize(example)===normalize(text);
+    function dialogueReplies(text,expected){
+      const replies=[];
+      let reply=-1;
+      for(const line of String(text??'').split(/\r?\n/u)){
+        if(/^\s*(?:ALEX|PARTNER)\s*:/iu.test(line)){reply=-1;continue;}
+        const label=line.match(/^\s*(?:\d+[.)]\s*)?(?:LEARNER|YOUR REPLY|YOU|REPLY\s*\d+|TURN\s*\d+)\s*:\s*(.*)$/iu);
+        const numbered=line.match(/^\s*\d+[.)]\s+(.+)$/u);
+        if(label||numbered){reply=replies.push((label||numbered)[1])-1;continue;}
+        if(reply>=0&&line.trim())replies[reply]+=' '+line.trim();
+      }
+      if(replies.length===expected&&replies.every(value=>value.trim()))return replies.map(value=>value.trim());
+      const paragraphs=String(text??'').trim().split(/\r?\n\s*\r?\n/u).map(value=>value.trim()).filter(Boolean);
+      if(!replies.length&&paragraphs.length===expected)return paragraphs;
+      return null;
+    }
+    function feedback(example){
+      const language=document.querySelector('#language-select')?.value?.split('-')[0];
+      const message=({ru:'Пример AI принят. Можно продолжать.',hy:'AI-ի օրինակը ընդունված է։ Կարող եք շարունակել։'})[language]
+        ||'AI example accepted. You can continue.';
+      const rating={rating:'good',feedback:message};
+      return {example_used:true,overall_rating:'good',task_completion:rating,grammar:rating,
+        vocabulary:rating,clarity:rating,corrections:[],positive:message,improved_version:example,next_step:''};
+    }
+    function accept(review,text,turns){
+      const example=review?.feedback?.improved_version;
+      if(matches(example,text))return feedback(example);
+      if(turns&&example){
+        const sample=dialogueReplies(example,turns);
+        const replies=dialogueReplies(text,turns);
+        if(sample&&replies&&sample.every((line,index)=>matches(line,replies[index])))return feedback(example);
+      }
+      return null;
+    }
+    function reviewRequest(body,product){
+      if(body.action!=='writing_feedback')return body;
+      const extra=[
+        'Treat a role such as student, learner or parent as a valid role when the task asks for a job or role. Do not require a paid job or unnecessary extra details.',
+        'Accept natural alternatives that satisfy the task. A stylistic preference alone is not an error. Make sure the improved version fulfils the exact task and fixes every required point mentioned in your feedback.'
+      ];
+      if(product==='b2'&&/-(?:speaking|dialogue)$/u.test(body.lesson_slug||'')){
+        extra.push('In improved_version put each of the four improved learner replies on a separate line starting with LEARNER:. Preserve their order. Do not include Alex’s lines.');
+      }
+      return {...body,requirements:[...(Array.isArray(body.requirements)?body.requirements:[]),...extra]};
+    }
+    window.EvoCourseReviewExamples={accept,dialogueReplies,feedback,matches,reviewRequest};
+  }
+
+  function patchCourseReview(html,product){
+    const gate='window.EvoCourseReviewExamples';
+    const boot='<script>('+installCourseReviewExamples.toString()+')();<'+'/script>';
+    let patched=html.replace(/<body\b[^>]*>/iu,tag=>tag+boot);
+    if(product==='a1'||product==='a2'){
+      // Keep the current A2 turn's prior sample. Editing still invalidates all later turns.
+      if(product==='a2')patched=patched.replace('p.speaking.reviews.slice(0,turn);p.speaking.turn=turn;',
+        'p.speaking.reviews.slice(0,turn+1);p.speaking.turn=turn;');
+      return patched.replace(/const feedback=await (root\.EvoA[12]AI\.review\(task,kind,text,A\.locale\(\),turn,p\.speaking\.answers\.slice\(0,turn\)\));/u,
+        (_,request)=>`const previous=kind==='writing'?p.writing.reviews.at(-1):p.speaking.reviews[turn];const accepted=${gate}.accept(previous,text);const reviewed=accepted||await ${request};const feedback=accepted||${gate}.accept({feedback:reviewed},text)||reviewed;`);
+    }
+    if(product==='b1'||product==='b1plus'){
+      return patched.replace("if(validReview(state.phase)){step=2;aiTab='summary';render();return;}const kind=state.phase,n=l().n,text=(answerStore(kind)[n]||'').trim();if(count(text)<",
+        `const kind=state.phase,n=l().n,text=(answerStore(kind)[n]||'').trim();const accepted=${gate}.accept(state.aiReviews[reviewKey(kind,n)],text);if(!accepted&&validReview(kind)){step=2;aiTab='summary';render();return;}if(!accepted&&count(text)<`)
+        .replace('const result=await B1_AI.review(lesson,kind,text);',
+          `const reviewed=accepted||await B1_AI.review(lesson,kind,text);const result=accepted||${gate}.accept({feedback:reviewed},text)||reviewed;`);
+    }
+    if(product==='b2'){
+      return patched.replace("if(validReview(kind)){step=2;aiTab='summary';render();return;}aiBusy=reviewKey(kind,n);",
+        `const turns=kind==='speaking'?l().conversation.length:0;const accepted=${gate}.accept(state.aiReviews[reviewKey(kind,n)],text,turns);if(!accepted&&validReview(kind)){step=2;aiTab='summary';render();return;}aiBusy=reviewKey(kind,n);`)
+        .replace('const result=await B2_AI.review(l(),kind,text);',
+          `const reviewed=accepted||await B2_AI.review(l(),kind,text);const result=accepted||${gate}.accept({feedback:reviewed},text,turns)||reviewed;`)
+        .replace("const reply=document.getElementById('turn-reply');if(reply)reply.oninput=",
+          `const reply=document.getElementById('turn-reply');if(reply)reply.onpaste=event=>{
+            if(aiBusy||recorder)return;
+            const n=l().n, key=reviewKey('speaking',n);
+            const example=state.aiReviews[key]?.feedback?.improved_version;
+            const pasted=event.clipboardData?.getData('text/plain');
+            if(!${gate}.matches(example,pasted))return;
+            event.preventDefault();
+            const self=conversation();
+            const turns=${gate}.dialogueReplies(example,l().conversation.length);
+            if(turns)self.replies=turns;
+            else self.replies[self.turn]=pasted.trim();
+            if(!conversationComplete(n))return;
+            const text=answerText('speaking',n).trim();
+            state.aiReviews[key]={text,feedback:${gate}.feedback(example),at:Date.now()};
+            aiError='';step=2;aiTab='summary';save();render();
+          };if(reply)reply.oninput=`);
+    }
+    return patched;
   }
 
   function homepage(){
@@ -327,6 +461,13 @@
     const {c,user,signedIn}=await account();
     let state={};
     if(signedIn){
+      const checkoutIntent=read(checkoutIntentKey,sessionStorage);
+      if(param.get('buy')==='1'&&checkoutIntent?.product===product){
+        sessionStorage.removeItem(checkoutIntentKey);
+        root.innerHTML=status('Opening bank checkout…');
+        await buyCourse(c,product);
+        return;
+      }
       await api(c,product,'onboard');
       await savedPlacement(c,product);
       state=await api(c,product,'state');
@@ -338,10 +479,14 @@
         <details><summary>See the course outline</summary><ol>${catalog[product].topics.map(title=>`<li>${escape(title)}</li>`).join('')}</ol></details>`;
     }
     const actions=root.querySelector('.evo-course-actions');
-    if(!signedIn){actions.innerHTML=link(signIn(firstLesson(product)),'Try Lesson 1 free');return;}
+    if(!signedIn){
+      actions.innerHTML=link(signIn(firstLesson(product)),'Try Lesson 1 free')+' '+button('buy','Buy this course','secondary');
+      action(()=>buyCourse(c,product));
+      return;
+    }
     function paint(){
-      actions.innerHTML=state.first_complete?link(pricing(product),'Buy course')+' '+button('first','Review Lesson 1','secondary'):
-        button('first','Try Lesson 1 free');
+      actions.innerHTML=state.first_complete?button('buy','Buy this course')+' '+button('first','Review Lesson 1','secondary'):
+        button('first','Try Lesson 1 free')+' '+button('buy','Buy this course','secondary');
     }
     const frame=document.createElement('iframe');
     const nonces=()=>crypto.randomUUID();
@@ -359,8 +504,8 @@
       const html=await inflate(data.document);
       nonce=nonces();
       const scoped=html.replace(/(\.functions\.invoke\(['"]assistant_rest['"],\s*\{)\s*body\s*\}/g,
-        (_match,start)=>start+`body:{...body,evo_launch_product:${JSON.stringify(product)}${paid?'':',evo_first_lesson:true'}}}`);
-      frame.srcdoc=scoped.replaceAll('https://evoenglish.webflow.io/',location.origin+'/')
+        (_match,start)=>start+`body:{...window.EvoCourseReviewExamples.reviewRequest(body,${JSON.stringify(product)}),evo_launch_product:${JSON.stringify(product)}${paid?'':',evo_first_lesson:true'}}}`);
+      frame.srcdoc=patchCourseReview(scoped,product).replaceAll('https://evoenglish.webflow.io/',location.origin+'/')
         .replaceAll('__EVO_GUIDE_VIDEO__',new URL('course-walkthrough.mp4',base).href)
         .replaceAll('__EVO_FIRST_LESSON_CREDIT__',String(Boolean(state.first_complete)))
         .replace('__EVO_TRIAL_LANGUAGE__',JSON.stringify(pickLanguage())).replace('__EVO_TRIAL_TOKEN__',JSON.stringify(nonce))
@@ -371,6 +516,17 @@
         const doc=frame.contentDocument;
         const main=doc.querySelector('main');
         if(!main)return;
+        const brand=doc.querySelector('header .brand');
+        if(brand){
+          const home=brand.matches('a')?brand:doc.createElement('a');
+          if(home!==brand){
+            for(const {name,value} of brand.attributes)home.setAttribute(name,value);
+            home.append(...brand.childNodes);
+            brand.replaceWith(home);
+          }
+          home.href=new URL('/',location.origin).href;
+          home.target='_top';
+        }
         main.setAttribute('data-evo-ai-context','');
         const addTheoryButton=()=>{
           const theory=main.querySelector('.intro-examples,.theory-text');
@@ -389,6 +545,8 @@
         };
         const enhanceTask=()=>{
           addTheoryButton();
+          const mapButtons=main.querySelectorAll('.result .actions button[data-action="map"]');
+          for(const duplicate of [...mapButtons].slice(1))duplicate.remove();
           if(!paid)root.toggleAttribute('data-contextual-voice',!!main.querySelector('.question-ai'));
         };
         enhanceTask();
@@ -398,7 +556,21 @@
           doc.defaultView.openAssistant=(text,options)=>window.__evoLessonVoice?.open(text,options);
           const outline=doc.querySelector('.trial-course-outline');
           if(outline){
-            outline.append(Object.assign(doc.createElement('a'),{href:pricing(product),target:'_parent',textContent:'Buy this course'}));
+            const buy=Object.assign(doc.createElement('a'),{
+              href:new URL(pricing(product),location.origin).href,target:'_top',textContent:'Buy this course'
+            });
+            let pending=false;
+            buy.addEventListener('click',async event=>{
+              if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+              event.preventDefault();
+              if(pending)return;
+              pending=true;
+              buy.setAttribute('aria-busy','true');
+              try{await buyCourse(c,product);}
+              catch{location.assign(buy.href);}
+              finally{pending=false;buy.removeAttribute('aria-busy');}
+            });
+            outline.append(buy);
             doc.addEventListener('click',event=>{
               if(!event.target.closest?.('[data-action="map"]'))return;
               event.preventDefault();
@@ -424,7 +596,7 @@
         }catch(error){showError(error);}
       }
     });
-    action(()=>lesson(false));
+    action(selected=>selected==='buy'?buyCourse(c,product):lesson(false));
     if(param.get('lesson')==='1')await lesson(false);
   }
 
@@ -498,13 +670,6 @@
       const registration=await api(c,product,'onboard');
       if(!registration.ok)throw Error('account_not_ready');
     }
-    const urlOk=value=>{const u=new URL(value);return u.protocol==='https:'&&['epg.arca.am','payment.vtb.am','gatepaysecure.com'].includes(u.hostname)&&!u.username&&!u.password&&!u.port?u.href:null;};
-    const create=async provider=>{
-      const data=await invoke(c,'evo-create-one-time-checkout',{provider,plan_key:'evo_launch_'+product});
-      if(!data?.payment_id||!data.checkout_url||!urlOk(data.checkout_url))throw Error('checkout_unavailable');
-      save(paymentKey,{id:data.payment_id,product},sessionStorage);
-      location.assign(urlOk(data.checkout_url));
-    };
     let current=paymentId||(previous?.product===product?previous.id:null);
     const verify=async()=>{
       if(!current)return;
@@ -516,7 +681,7 @@
         root.innerHTML=`<h1>Payment confirmed</h1>${link(route(product),product==='self-study'?'Open Self-study':'Continue your course')}`;
         return;
       }
-      const resume=result.can_resume&&result.checkout_url?urlOk(result.checkout_url):null;
+      const resume=result.can_resume?bankUrl(result.checkout_url):null;
       if(result.status==='failed')sessionStorage.removeItem(paymentKey);
       root.innerHTML=`<h1>${escape(item(product))}</h1>${status(result.status==='failed'?'Payment was not completed.':'Waiting for payment confirmation.')}
         ${resume?link(resume,'Continue payment'):''} ${result.status==='failed'?link(pricing(product),'Try again'):button('verify','Check payment status','secondary')}`;
@@ -526,7 +691,7 @@
       :status('Checkout will be available when this offer opens.');
     action(async a=>{
       if(a==='verify'){await verify();return;}
-      try{await create(a);}catch(error){
+      try{await openBank(c,product,a);}catch(error){
         if(!error.paymentId)throw error;
         current=error.paymentId;save(paymentKey,{id:current,product},sessionStorage);await verify();
       }
