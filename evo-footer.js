@@ -457,7 +457,8 @@
   if (window.EvoDashboardAccess) return;
   let pending = null, checkedAt = 0, latest = null, inFlight=false;
   const rolesHome = {teacher:'/teacher-dashboard',student:'/student-dashboard',self_study:'/personal-account'};
-  const dashboardPage = /^\/(student-dashboard|teacher-dashboard)(\/|$)/.test(location.pathname);
+  const studentPage = /^\/student-dashboard(?:\/|$)/.test(location.pathname);
+  const dashboardPage = studentPage || /^\/teacher-dashboard(?:\/|$)/.test(location.pathname);
   if (dashboardPage) {
     document.documentElement.setAttribute('data-evo-access-pending','');
     const style=document.createElement('style');style.id='evo-dashboard-access-hide';
@@ -508,8 +509,13 @@
       if(access.reason==='profile_not_ready')redirect('/welcome');
       redirect('/login');
     }
+    const canOpenStudentMode=studentPage && ['student','self_study'].includes(access.role);
+    if(canOpenStudentMode && latest && latest.has_access!==access.has_access){
+      if(!access.has_access)window.dispatchEvent(new CustomEvent('evo:access-denied'));
+      location.reload();
+    }
     latest=access;window.__evoCurrentAccess=access;checkedAt=Date.now();
-    if(!access.has_access) {
+    if(!access.has_access && !canOpenStudentMode) {
       if(access.payment_required)redirect('/billing?reason='+encodeURIComponent(access.reason));
       throw new Error('Access verification unavailable');
     }
@@ -548,20 +554,26 @@ window.EvoBillingUI = {
   const sb=window.supabaseClient||window.supabase;
   if(!sb?.rpc)return;
   const {data:authData}=await sb.auth.getUser();if(!authData?.user)return;
+  const billingPage=/^\/billing(?:\/|$)/.test(location.pathname);
+  const studentPage=/^\/student-dashboard(?:\/|$)/.test(location.pathname);
+  const initial=await sb.rpc('evo_get_billing_status');
+  const renewal=initial.data?.auto_renews && initial.data.provider==='vtb';
+  if(!renewal && (billingPage || studentPage && !initial.data?.has_access))return;
   const host=document.createElement('section');host.id='evo-subscription-controls';
   host.style.cssText='max-width:1100px;margin:16px auto;padding:18px 22px;border:1px solid #d9e5f2;border-radius:14px;background:#fff;color:#172033;font:15px/1.6 system-ui';
-  const heading=document.createElement('h2');heading.style.cssText='margin:0 0 8px;font-size:20px';heading.textContent='Your access and subscription';
+  const heading=document.createElement('h2');heading.style.cssText='margin:0 0 8px;font-size:20px';heading.textContent=billingPage?'Automatic renewal':'Your access and subscription';
   const info=document.createElement('p'),status=document.createElement('p'),actions=document.createElement('div');
   const plans=document.createElement('a');plans.href='/pricing';plans.textContent='View plans';plans.style.marginRight='18px';
   const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Turn off automatic renewal';cancel.hidden=true;
   const error=document.createElement('p');error.setAttribute('role','status');
+  info.hidden=billingPage;plans.hidden=billingPage;
   actions.append(plans,cancel);host.append(heading,info,status,actions,error);
   const dashboard=document.querySelector('#teacher-dashboard-app, #student-dashboard-app, #personal-account-app, main');
   if(dashboard)dashboard.parentNode.insertBefore(host,dashboard);else document.body.append(host);
   const date=value=>value?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Yerevan',dateStyle:'long',timeStyle:'short'}).format(new Date(value))+' (Yerevan time)':'';
   let billing;
-  async function refresh(){
-   const {data,error:e}=await sb.rpc('evo_get_billing_status');
+  async function refresh(result){
+   const {data,error:e}=result||await sb.rpc('evo_get_billing_status');
    if(e||!data?.ok){error.textContent='We could not load your subscription. Please refresh to try again.';return;}
    billing=data;
    info.textContent=!data.has_access?'Your free or paid access period has ended. Choose a plan to continue.':data.reason==='teacher_link'?'Your access is included through your teacher. No payment is required while your connection is active.':
@@ -583,7 +595,7 @@ window.EvoBillingUI = {
    }catch{error.textContent='We could not confirm cancellation. Please try again or contact evoenglish@outlook.com.';}
    finally{cancel.disabled=false;}
   };
-  await refresh();
+  await refresh(initial);
  }
 };
 
@@ -1473,21 +1485,7 @@ function evoAllowStudentApps() {
                 return false;
             }
             if (path !== '/personal-account' && path.indexOf('/billing') !== 0) {
-                const access = await window.EvoDashboardAccess.ensure();
-                const accessError = null;
-                if (accessError || !access) throw new Error('Access verification unavailable');
-                if (!access.ok) {
-                    if (access.reason === 'profile_not_ready') evoRedirectTo('/welcome');
-                    else if (access.reason === 'email_unconfirmed') evoRedirectTo('/login?tab=login&confirm_email=1');
-                    else throw new Error('Account access unavailable');
-                    return false;
-                }
-                window.__evoCurrentAccess = access;
-                if (!access.has_access && access.payment_required) {
-                    evoRedirectTo('/billing?reason=' + encodeURIComponent(access.reason));
-                    return false;
-                }
-                if (!access.has_access) throw new Error('Access verification unavailable');
+                await window.EvoDashboardAccess.ensure();
             }
             if (path.indexOf('/teacher-dashboard') === 0) {
                 if (role !== 'teacher') {
@@ -1497,13 +1495,7 @@ function evoAllowStudentApps() {
                 evoAllowTeacherApps();
             }
 
-            /*
-              /student-dashboard:
-              Allowed if:
-              1) role = student
-              OR
-              2) user is self_study but has an active teacher_students link.
-            */
+            // Student mode is available to verified student and self-study accounts.
           if (path.indexOf('/student-dashboard') === 0) {
     const hasStudentAccess =
         role === 'student' ||
@@ -4092,7 +4084,7 @@ function evoAllowStudentApps() {
 
             initAuthUIToggleAndLogout();
             if (window.EvoBillingUI) window.EvoBillingUI.mount();
-            if (evoIsProtectedPath(window.location.pathname) && !['/personal-account','/ai-chat-assistant'].includes(evoNormalizePath(window.location.pathname)) && !window.location.pathname.startsWith('/billing')) {
+            if (evoIsProtectedPath(window.location.pathname) && !['/personal-account','/student-dashboard','/ai-chat-assistant'].includes(evoNormalizePath(window.location.pathname)) && !window.location.pathname.startsWith('/billing')) {
                 const next = window.__evoCurrentAccess?.next_check_at;
                 if (next) setTimeout(() => location.reload(), Math.min(2147483647, Math.max(1000, Date.parse(next) - Date.parse(window.__evoCurrentAccess.server_now) + 100)));
                 window.addEventListener('focus', async () => {

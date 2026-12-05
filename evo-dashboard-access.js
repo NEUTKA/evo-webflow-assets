@@ -3,7 +3,8 @@
   if (window.EvoDashboardAccess) return;
   let pending = null, checkedAt = 0, latest = null, inFlight=false;
   const rolesHome = {teacher:'/teacher-dashboard',student:'/student-dashboard',self_study:'/personal-account'};
-  const dashboardPage = /^\/(student-dashboard|teacher-dashboard)(\/|$)/.test(location.pathname);
+  const studentPage = /^\/student-dashboard(?:\/|$)/.test(location.pathname);
+  const dashboardPage = studentPage || /^\/teacher-dashboard(?:\/|$)/.test(location.pathname);
   if (dashboardPage) {
     document.documentElement.setAttribute('data-evo-access-pending','');
     const style=document.createElement('style');style.id='evo-dashboard-access-hide';
@@ -25,6 +26,9 @@
     }
   }
   function redirect(url) {
+    const path=location.pathname;
+    const library=/^\/(?:grammar-lessons|vocabulary-lessons|listening|reading-lessons|writing|books\/books-section|a1-grammar-section)(?:\/|$)/.test(path);
+    if(library&&url.startsWith('/billing?reason='))url='/self-study-access?reason=library_locked';
     window.__evoAllowTeacherApp=false;window.__evoAllowStudentApp=false;
     window.dispatchEvent(new CustomEvent('evo:access-denied'));
     if (location.pathname+location.search!==url) location.replace(url);
@@ -51,8 +55,13 @@
       if(access.reason==='profile_not_ready')redirect('/welcome');
       redirect('/login');
     }
+    const canOpenStudentMode=studentPage && ['student','self_study'].includes(access.role);
+    if(canOpenStudentMode && latest && latest.has_access!==access.has_access){
+      if(!access.has_access)window.dispatchEvent(new CustomEvent('evo:access-denied'));
+      location.reload();
+    }
     latest=access;window.__evoCurrentAccess=access;checkedAt=Date.now();
-    if(!access.has_access) {
+    if(!access.has_access && !canOpenStudentMode) {
       if(access.payment_required)redirect('/billing?reason='+encodeURIComponent(access.reason));
       throw new Error('Access verification unavailable');
     }
