@@ -1,13 +1,34 @@
+/* The Webflow page places the embed inside a shrink-to-fit C1 content wrapper. */
+.section_-1_writing_c1_advanced:has(#evo-course-account) {
+  background: #f2f5fb;
+}
+
+.section_-1_writing_c1_advanced :is(.content-28-instructions-c1-advanced, .section-29, .w-container):has(#evo-course-account) {
+  display: block;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.main-wrapper:has(> .section_header54:only-child .code-embed-158:empty):has(+ .section_-1_writing_c1_advanced #evo-course-account) {
+  display: none;
+}
+
 #evo-course-account {
   --eca-ink: #142345;
   --eca-muted: #4f6283;
   --eca-blue: #284cdb;
   --eca-line: #d8e2f5;
   --eca-panel: #fff;
+  --eca-wash: #f3f6fd;
+  --eca-space: clamp(16px, 3vw, 32px);
   box-sizing: border-box;
-  width: min(100% - 28px, 1080px);
-  min-height: 280px;
-  margin: clamp(20px, 5vw, 54px) auto 48px;
+  width: min(calc(100% - 2 * var(--eca-space)), 1168px);
+  min-height: 320px;
+  margin-inline: auto;
+  padding-block: clamp(28px, 4vw, 52px) clamp(48px, 7vw, 88px);
   color: var(--eca-ink);
   font-family: system-ui, sans-serif;
   line-height: 1.5;
@@ -17,52 +38,96 @@
   box-sizing: inherit;
 }
 
-#evo-course-account .eca-heading, #evo-course-account .eca-nav {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-#evo-course-account .eca-heading { justify-content: space-between; }
 #evo-course-account h1, #evo-course-account h2 { color: inherit; overflow-wrap: anywhere; }
-#evo-course-account h1 { margin: 0 0 6px; font-size: clamp(30px, 5vw, 48px); line-height: 1.1; }
-#evo-course-account h2 { margin: 0; font-size: 22px; line-height: 1.2; }
+#evo-course-account h1 {
+  margin: 0 0 22px;
+  font-size: clamp(32px, 5vw, 50px);
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+}
+#evo-course-account h2 { margin: 0; font-size: clamp(21px, 2.5vw, 28px); line-height: 1.2; }
 
-#evo-course-account .eca-courses {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr));
-  gap: 14px;
+#evo-course-account .eca-nav {
+  display: flex;
+  gap: 6px;
+  margin-bottom: clamp(16px, 3vw, 24px);
+  padding: 5px;
+  border: 1px solid var(--eca-line);
+  border-radius: 15px;
+  background: var(--eca-panel);
 }
 
+#evo-course-account .eca-nav button {
+  min-width: 0;
+}
+
+#evo-course-account .eca-nav button[aria-pressed="true"] {
+  border-color: #cdd8fc;
+  background: #e9efff;
+  color: #193aa9;
+}
+
+#evo-course-account .eca-courses { display: grid; gap: 18px; }
 #evo-course-account .eca-course,
 #evo-course-account .eca-settings,
 #evo-course-account .eca-status,
 #evo-course-account [data-card-study] {
-  padding: clamp(16px, 3vw, 24px);
+  padding: var(--eca-space);
   background: var(--eca-panel);
   border: 1px solid var(--eca-line);
-  border-radius: 18px;
+  border-radius: 20px;
+  box-shadow: 0 8px 24px #16337109;
 }
 
-#evo-course-account .eca-course { display: grid; align-content: start; gap: 16px; }
-#evo-course-account .eca-course label { display: grid; gap: 6px; font-weight: 650; }
-#evo-course-account progress { width: 100%; height: 12px; accent-color: var(--eca-blue); }
-#evo-course-account dl { display: grid; gap: 8px; margin: 0; }
-#evo-course-account dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 14px; }
-#evo-course-account dt, #evo-course-account .eca-email { color: var(--eca-muted); }
-#evo-course-account dd { margin: 0; font-weight: 650; }
-#evo-course-account .eca-email { margin-top: 0; overflow-wrap: anywhere; }
+#evo-course-account .eca-course {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  gap: clamp(20px, 4vw, 46px);
+}
+#evo-course-account .eca-course-study { display: grid; align-content: center; gap: 18px; min-width: 0; }
+#evo-course-account .eca-course-study h2 { font-size: clamp(25px, 3.4vw, 36px); letter-spacing: -0.02em; }
+#evo-course-account .eca-course-study .eca-primary { justify-self: start; }
+#evo-course-account .eca-course label { display: grid; gap: 8px; font-weight: 650; }
+#evo-course-account progress {
+  appearance: none;
+  width: 100%;
+  height: 10px;
+  border: 0;
+  border-radius: 99px;
+  background: #e6ecf8;
+  accent-color: var(--eca-blue);
+  overflow: hidden;
+}
+#evo-course-account progress::-webkit-progress-bar { background: #e6ecf8; border-radius: 99px; }
+#evo-course-account progress::-webkit-progress-value { background: var(--eca-blue); border-radius: 99px; }
+#evo-course-account progress::-moz-progress-bar { background: var(--eca-blue); border-radius: 99px; }
 
-#evo-course-account .eca-primary,
-#evo-course-account .eca-nav button,
-#evo-course-account [data-eca-sign-out] {
+#evo-course-account .eca-course-details {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 6px clamp(14px, 2vw, 22px);
+  border-radius: 14px;
+  background: var(--eca-wash);
+}
+#evo-course-account .eca-course-details div {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  align-items: baseline;
+  gap: 6px 12px;
+  padding: 9px 0;
+}
+#evo-course-account .eca-course-details div + div { border-top: 1px solid var(--eca-line); }
+#evo-course-account dt, #evo-course-account .eca-email { color: var(--eca-muted); }
+#evo-course-account dd { margin: 0; font-weight: 650; text-align: end; overflow-wrap: anywhere; }
+#evo-course-account .eca-email { margin: 6px 0 0; overflow-wrap: anywhere; }
+
+#evo-course-account .eca-primary, #evo-course-account .eca-nav button, #evo-course-account .eca-link-row {
   display: inline-flex;
   justify-content: center;
   align-items: center;
-  min-height: 43px;
-  padding: 8px 14px;
+  min-height: 46px;
+  padding: 10px 16px;
   border: 1px solid var(--eca-line);
   border-radius: 10px;
   background: var(--eca-panel);
@@ -72,29 +137,128 @@
   text-decoration: none;
   cursor: pointer;
 }
-
 #evo-course-account .eca-primary { border-color: var(--eca-blue); background: var(--eca-blue); color: white; }
-#evo-course-account .eca-nav button[aria-pressed="true"] { border-color: var(--eca-blue); background: #ebefff; color: #1c399e; }
+#evo-course-account .eca-primary:hover { background: #1d3aba; }
+#evo-course-account .eca-nav button:not([aria-pressed="true"]):hover,
+#evo-course-account .eca-link-row:hover { background: #edf2ff; }
 #evo-course-account :focus-visible { outline: 3px solid #3159ef; outline-offset: 3px; }
 #evo-course-account button:disabled { opacity: 0.58; cursor: default; }
 
-#evo-course-account .eca-settings { max-width: 540px; }
-#evo-course-account .eca-settings form { display: grid; justify-items: start; gap: 14px; margin: 18px 0 10px; }
+#evo-course-account .eca-settings-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.82fr);
+  align-items: start;
+  gap: 18px;
+}
+#evo-course-account .eca-settings { min-width: 0; }
+#evo-course-account .eca-settings form { display: grid; justify-items: start; gap: 15px; margin: 20px 0 0; }
 #evo-course-account .eca-settings label { display: grid; width: 100%; min-width: 0; gap: 6px; font-weight: 650; }
 #evo-course-account .eca-settings input {
   width: 100%;
-  min-height: 43px;
+  min-height: 46px;
   padding: 8px 11px;
-  border: 1px solid #9eafcc;
+  border: 1px solid #a8b7d2;
   border-radius: 10px;
   color: var(--eca-ink);
+  background: var(--eca-panel);
   font: inherit;
   font-size: 16px;
 }
 #evo-course-account .eca-settings [role="status"], #evo-course-account .eca-status p { margin: 0 0 10px; }
 #evo-course-account .eca-settings [role="status"]:empty { display: none; }
+#evo-course-account .eca-settings-links { display: grid; gap: 10px; }
+#evo-course-account .eca-link-row {
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 58px;
+  padding: 13px 20px;
+  border-radius: 14px;
+}
+#evo-course-account .eca-link-row span {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 5px;
+  border-top: 2px solid var(--eca-blue);
+  border-right: 2px solid var(--eca-blue);
+  transform: rotate(45deg);
+}
+
+/* Use the course widget with room for a full study surface and touch controls. */
+#evo-course-account [data-card-study] {
+  display: grid;
+  height: auto;
+  min-width: 0;
+  grid-template: none;
+  align-content: start;
+  gap: 16px;
+}
+#evo-course-account [data-card-study] :is(.ec-study-options,.ec-study-body,.ec-study-controls) {
+  min-width: 0;
+  align-content: start;
+  gap: 10px;
+}
+#evo-course-account [data-card-study] .ec-study-options { grid-area: auto; }
+#evo-course-account [data-card-study] .ec-study-body { grid-area: auto; grid-template-rows: auto auto; }
+#evo-course-account [data-card-study] .ec-study-controls { grid-area: auto; }
+#evo-course-account [data-card-study] button {
+  min-height: 44px;
+  min-width: 0;
+  font-size: 0.9rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+#evo-course-account [data-card-study] .ec-study-module select,
+#evo-course-account [data-card-study] .ec-study-type input { min-width: 0; min-height: 44px; font-size: 16px; }
+#evo-course-account [data-card-study] .ec-study-face {
+  height: auto;
+  min-height: clamp(216px, 39vh, 340px);
+  padding: clamp(18px, 4vw, 38px);
+  border-radius: 17px;
+  background: #edf2fe;
+}
+#evo-course-account [data-card-study] .ec-study-face span { font-size: 0.88rem; }
+#evo-course-account [data-card-study] .ec-study-face strong { font-size: clamp(26px, 5vw, 46px); }
+#evo-course-account [data-card-study] :is(.ec-study-group, .ec-study-row) { gap: 8px; }
+#evo-course-account [data-card-study] .ec-study-rating button { flex: 1 1 100px; max-width: 220px; }
+
+@media (min-width: 960px) {
+  #evo-course-account [data-card-study]:has(.ec-study-body) {
+    grid-template: "options face" auto "options controls" auto / minmax(224px, 0.33fr) minmax(0, 1fr);
+    gap: 14px clamp(18px, 3vw, 32px);
+  }
+  #evo-course-account [data-card-study] .ec-study-options {
+    align-self: start;
+    padding: 14px;
+    border-radius: 14px;
+    background: var(--eca-wash);
+  }
+  #evo-course-account [data-card-study]:has(.ec-study-body) .ec-study-options { grid-area: options; }
+  #evo-course-account [data-card-study]:has(.ec-study-body) .ec-study-body { grid-area: face; }
+  #evo-course-account [data-card-study]:has(.ec-study-body) .ec-study-controls { grid-area: controls; }
+  #evo-course-account [data-card-study] .ec-study-module { grid-template-columns: 1fr; }
+  #evo-course-account [data-card-study] :is(.ec-study-sides, .ec-study-tools) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  #evo-course-account .eca-course, #evo-course-account .eca-settings-layout { grid-template-columns: minmax(0, 1fr); }
+  #evo-course-account .eca-course-study .eca-primary { justify-self: stretch; }
+}
 
 @media (max-width: 560px) {
-  #evo-course-account .eca-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-  #evo-course-account .eca-nav button { padding: 8px 5px; font-size: 0.84rem; overflow-wrap: anywhere; }
+  #evo-course-account { --eca-space: 14px; }
+  #evo-course-account .eca-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; }
+  #evo-course-account .eca-nav button { padding-inline: 5px; font-size: 0.88rem; line-height: 1.2; overflow-wrap: anywhere; }
+  #evo-course-account .eca-course-details div { grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); }
+  #evo-course-account .eca-settings .eca-primary { width: 100%; }
+  #evo-course-account [data-card-study] .ec-study-face { min-height: clamp(190px, 31vh, 260px); }
+  #evo-course-account [data-card-study] .ec-study-navigation {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  #evo-course-account [data-card-study] .ec-study-module button:has(.ec-study-label) { max-width: 100%; }
 }

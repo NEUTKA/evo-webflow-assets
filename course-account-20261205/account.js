@@ -18,7 +18,7 @@
   const locales = {
     en: {
       title: 'My courses', cards: 'Flashcards', settings: 'Account settings', loading: 'Loading your account…',
-      login: 'Log in', logOut: 'Log out', signedOut: 'Log in to see your courses, progress and flashcards.',
+      login: 'Log in', signedOut: 'Log in to see your courses, progress and flashcards.',
       confirm: 'Confirm your email to open your course account.', unavailable: 'Could not load your account.',
       reload: 'Try again', continue: 'Continue course', expires: 'Access until', voice: 'Speaking time left',
       paid: 'Amount paid', term: 'Access period', remaining: 'Days left',
@@ -34,7 +34,7 @@
     },
     ru: {
       title: 'Мои курсы', cards: 'Карточки', settings: 'Настройки аккаунта', loading: 'Загружаем личный кабинет…',
-      login: 'Войти', logOut: 'Выйти', signedOut: 'Войдите, чтобы открыть свои курсы, прогресс и карточки.',
+      login: 'Войти', signedOut: 'Войдите, чтобы открыть свои курсы, прогресс и карточки.',
       confirm: 'Подтвердите почту, чтобы открыть кабинет курсов.', unavailable: 'Не удалось загрузить кабинет.',
       reload: 'Попробовать снова', continue: 'Продолжить курс', expires: 'Доступ до', voice: 'Голосовое время с AI',
       paid: 'Оплачено', term: 'Срок доступа', remaining: 'Осталось дней',
@@ -50,7 +50,7 @@
     },
     hy: {
       title: 'Իմ դասընթացները', cards: 'Քարտեր', settings: 'Հաշվի կարգավորումներ', loading: 'Անձնական էջը բեռնվում է…',
-      login: 'Մուտք գործել', logOut: 'Դուրս գալ', signedOut: 'Մուտք գործեք՝ ձեր դասընթացները, առաջընթացը և քարտերը տեսնելու համար։',
+      login: 'Մուտք գործել', signedOut: 'Մուտք գործեք՝ ձեր դասընթացները, առաջընթացը և քարտերը տեսնելու համար։',
       confirm: 'Հաստատեք էլ․ փոստի հասցեն՝ ձեր դասընթացները բացելու համար։', unavailable: 'Չհաջողվեց բեռնել անձնական էջը։',
       reload: 'Կրկին փորձել', continue: 'Շարունակել դասընթացը', expires: 'Հասանելի է մինչև', voice: 'Խոսելու մնացած ժամանակը',
       paid: 'Վճարված գումար', term: 'Հասանելիության ժամկետ', remaining: 'Մնացած օրեր',
@@ -118,16 +118,18 @@
     const seconds = Math.max(0, Math.floor(Number(state.voice_remaining) || 0));
     const cost = new Intl.NumberFormat(language).format(state.amount_amd) + ' AMD';
     return `<article class="eca-course">
-      <h2>${name}</h2>
-      <label>${t.progress(completed, total)}<progress value="${completed}" max="${total}"></progress></label>
-      <dl>
+      <div class="eca-course-study">
+        <h2>${name}</h2>
+        <label>${t.progress(completed, total)}<progress value="${completed}" max="${total}"></progress></label>
+        <a class="eca-primary" href="${route}">${t.continue}</a>
+      </div>
+      <dl class="eca-course-details">
         <div><dt>${t.paid}</dt><dd>${cost}</dd></div>
         <div><dt>${t.term}</dt><dd>${t.days(state.access_days)}</dd></div>
         <div><dt>${t.expires}</dt><dd>${date}</dd></div>
         <div><dt>${t.remaining}</dt><dd>${new Intl.NumberFormat(language).format(state.days_left)}</dd></div>
         <div><dt>${t.voice}</dt><dd>${t.speaking(Math.floor(seconds / 60), seconds % 60)}</dd></div>
       </dl>
-      <a class="eca-primary" href="${route}">${t.continue}</a>
     </article>`;
   }
 
@@ -179,17 +181,21 @@
   }
 
   function settings(panel) {
-    panel.innerHTML = `<div class="eca-settings">
-      <p class="eca-email">${escape(user.email)}</p>
-      <h2>${t.password}</h2>
-      <form>
-        <label>${t.newPassword}<input type="password" name="password" autocomplete="new-password" required minlength="6"></label>
-        <label>${t.confirmPassword}<input type="password" name="confirm" autocomplete="new-password" required minlength="6"></label>
-        <button type="submit" class="eca-primary">${t.savePassword}</button>
-        <p role="status"></p>
-      </form>
-      <a href="/billing">${t.billing}</a>
-      ${legacyAccess ? `<p><a href="/personal-account?workspace=self-study">${t.selfStudy}</a></p>` : ''}
+    panel.innerHTML = `<div class="eca-settings-layout">
+      <div class="eca-settings">
+        <h2>${t.password}</h2>
+        <p class="eca-email">${escape(user.email)}</p>
+        <form>
+          <label>${t.newPassword}<input type="password" name="password" autocomplete="new-password" required minlength="6"></label>
+          <label>${t.confirmPassword}<input type="password" name="confirm" autocomplete="new-password" required minlength="6"></label>
+          <button type="submit" class="eca-primary">${t.savePassword}</button>
+          <p role="status"></p>
+        </form>
+      </div>
+      <div class="eca-settings-links">
+        <a class="eca-link-row" href="/billing">${t.billing}<span aria-hidden="true"></span></a>
+        ${legacyAccess ? `<a class="eca-link-row" href="/personal-account?workspace=self-study">${t.selfStudy}<span aria-hidden="true"></span></a>` : ''}
+      </div>
     </div>`;
     const form = panel.querySelector('form');
     form.onsubmit = async event => {
@@ -218,8 +224,7 @@
   }
 
   function render() {
-    root.innerHTML = `<header class="eca-heading"><h1>${t.title}</h1>
-      <button type="button" data-eca-sign-out>${t.logOut}</button></header>
+    root.innerHTML = `<header class="eca-heading"><h1>${t.title}</h1></header>
       <nav class="eca-nav" aria-label="${t.title}">${Object.entries(tabCopy).map(([key, label]) =>
         `<button type="button" data-eca-tab="${key}" aria-pressed="${tab === key}">${label}</button>`).join('')}</nav>
       <div class="eca-panel"></div>`;
@@ -232,15 +237,6 @@
         root.querySelector('[aria-pressed="true"]').focus();
       };
     });
-    root.querySelector('[data-eca-sign-out]').onclick = async event => {
-      const button = event.currentTarget;
-      button.disabled = true;
-      try {
-        const { error } = await client.auth.signOut();
-        if (error) throw error;
-        signedOut();
-      } catch { button.disabled = false; }
-    };
     const panel = root.querySelector('.eca-panel');
     if (tab === 'cards') return showCards(panel, viewVersion);
     if (tab === 'settings') return settings(panel);
