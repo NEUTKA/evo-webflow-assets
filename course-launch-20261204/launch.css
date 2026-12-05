@@ -22,6 +22,7 @@
 html:has(.evo-launch--paid-course),body:has(.evo-launch--paid-course){height:100%;overflow:hidden}
 .evo-launch.evo-launch--paid-course{position:fixed;inset:0;z-index:9000;max-width:none;margin:0;padding:0;background:var(--evo-paper)}
 .evo-launch.evo-launch--paid-course iframe.course-frame{width:100%;height:100%;min-height:0;margin:0;border-radius:0}
+body:has(.evo-launch--first-lesson[data-contextual-voice]) #ee-fab{display:none}
 .evo-launch textarea{display:block;width:100%;min-height:80px;margin:8px 0;font:inherit}.evo-launch .evo-course-actions{display:flex;flex-wrap:wrap;gap:8px}.evo-launch .launch-reply{white-space:pre-wrap}
 .ms-cp .evo-account-courses[hidden]{display:none}
 .ms-cp .evo-account-courses ul{list-style:none;margin:6px 0 12px;padding:0}

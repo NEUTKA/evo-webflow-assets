@@ -86,7 +86,8 @@
   async function account(){
     const c=await client();
     const {data}=await c.auth.getSession();
-    return {c,signedIn:!!data?.session?.user&&!data.session.user.is_anonymous};
+    const user=data?.session?.user;
+    return {c,user,signedIn:!!user&&!user.is_anonymous};
   }
   async function savedPlacement(c,product){
     const current=read(pendingKey);
@@ -323,7 +324,7 @@
   async function course(product){
     if(!Object.hasOwn(products,product)||product==='self-study')throw Error('invalid_product');
     root.innerHTML=status('Loading course…');
-    const {c,signedIn}=await account();
+    const {c,user,signedIn}=await account();
     let state={};
     if(signedIn){
       await api(c,product,'onboard');
@@ -344,7 +345,7 @@
     }
     const frame=document.createElement('iframe');
     const nonces=()=>crypto.randomUUID();
-    let nonce,playing;
+    let nonce;
     const frameIds={a1:'evo-a1-course-preview-frame',a2:'evo-a2-course-preview-frame',b1:'evo-b1-course-preview-frame',b1plus:'evo-b1-upper-course-frame',b2:'evo-b2-pre-course-frame'};
     frame.title=item(product);
     frame.id=frameIds[product];
@@ -352,72 +353,79 @@
     frame.className='course-frame';
     async function lesson(paid){
       if(!paid)state=await api(c,product,'first');
-      const data=await api(c,product,'document',{paid});
+      const data=paid
+        ? await api(c,product,'document',{paid:true})
+        : await buildAsset('first-lessons/'+product+'.json','json');
       const html=await inflate(data.document);
-      nonce=nonces();playing=paid?'full':'first';
-      if(paid)frame.removeAttribute('sandbox');else frame.setAttribute('sandbox','allow-scripts');
-      const scoped=paid?html.replace(/(\.functions\.invoke\(['"]assistant_rest['"],\s*\{)\s*body\s*\}/g,
-        (_match,start)=>start+`body:{...body,evo_launch_product:${JSON.stringify(product)}}}`):html;
+      nonce=nonces();
+      const scoped=html.replace(/(\.functions\.invoke\(['"]assistant_rest['"],\s*\{)\s*body\s*\}/g,
+        (_match,start)=>start+`body:{...body,evo_launch_product:${JSON.stringify(product)}${paid?'':',evo_first_lesson:true'}}}`);
       frame.srcdoc=scoped.replaceAll('https://evoenglish.webflow.io/',location.origin+'/')
         .replaceAll('__EVO_GUIDE_VIDEO__',new URL('course-walkthrough.mp4',base).href)
         .replaceAll('__EVO_FIRST_LESSON_CREDIT__',String(Boolean(state.first_complete)))
         .replace('__EVO_TRIAL_LANGUAGE__',JSON.stringify(pickLanguage())).replace('__EVO_TRIAL_TOKEN__',JSON.stringify(nonce))
-        .replace('__EVO_TRIAL_HELP_TOKEN__',JSON.stringify(nonce));
-      if(paid){
-        window.__evoPaidCourse={product,frame};
-        frame.addEventListener('load',()=>{
-          const doc=frame.contentDocument;
-          const main=doc.querySelector('main');
-          if(!main)return;
-          main.setAttribute('data-evo-ai-context','');
-          const addTheoryButton=()=>{
-            const theory=main.querySelector('.intro-examples,.theory-text');
-            if(!theory||theory.closest('.question-heading'))return;
-            const row=doc.createElement('div');
-            row.className='question-heading';
-            const help=doc.createElement('button');
-            help.type='button';
-            help.className='question-ai';
-            help.lang='en';
-            help.textContent='Talk to AI';
-            help.setAttribute('aria-haspopup','dialog');
-            help.onclick=()=>window.__evoLessonVoice?.open(theory.textContent.trim(),{language:doc.querySelector('#language-select')?.value});
-            theory.replaceWith(row);
-            row.append(theory,help);
-          };
+        .replace('__EVO_TRIAL_USER__',JSON.stringify(user.id));
+      if(!paid)root.classList.add('evo-launch--first-lesson');
+      window.__evoPaidCourse={product,frame};
+      frame.addEventListener('load',()=>{
+        const doc=frame.contentDocument;
+        const main=doc.querySelector('main');
+        if(!main)return;
+        main.setAttribute('data-evo-ai-context','');
+        const addTheoryButton=()=>{
+          const theory=main.querySelector('.intro-examples,.theory-text');
+          if(!theory||theory.closest('.question-heading'))return;
+          const row=doc.createElement('div');
+          row.className='question-heading';
+          const help=doc.createElement('button');
+          help.type='button';
+          help.className='question-ai';
+          help.lang='en';
+          help.textContent='Talk to AI';
+          help.setAttribute('aria-haspopup','dialog');
+          help.onclick=()=>window.__evoLessonVoice?.open(theory.textContent.trim(),{language:doc.querySelector('#language-select')?.value});
+          theory.replaceWith(row);
+          row.append(theory,help);
+        };
+        const enhanceTask=()=>{
           addTheoryButton();
-          const observer=new MutationObserver(addTheoryButton);
-          observer.observe(main,{childList:true,subtree:true});
-          frame.contentWindow.addEventListener('pagehide',()=>observer.disconnect(),{once:true});
-        },{once:true});
-        root.classList.add('evo-launch--paid-course');
-        root.replaceChildren(frame);
-        document.body.append(root);
-      }else{
-        root.append(frame);
-        frame.scrollIntoView({block:'start'});
-      }
+          if(!paid)root.toggleAttribute('data-contextual-voice',!!main.querySelector('.question-ai'));
+        };
+        enhanceTask();
+        const observer=new MutationObserver(enhanceTask);
+        observer.observe(main,{childList:true,subtree:true});
+        if(!paid){
+          doc.defaultView.openAssistant=(text,options)=>window.__evoLessonVoice?.open(text,options);
+          const outline=doc.querySelector('.trial-course-outline');
+          if(outline){
+            outline.append(Object.assign(doc.createElement('a'),{href:pricing(product),target:'_parent',textContent:'Buy this course'}));
+            doc.addEventListener('click',event=>{
+              if(!event.target.closest?.('[data-action="map"]'))return;
+              event.preventDefault();
+              event.stopImmediatePropagation();
+              if(!outline.open)outline.showModal();
+            },true);
+          }
+        }
+        frame.contentWindow.addEventListener('pagehide',()=>observer.disconnect(),{once:true});
+      },{once:true});
+      root.classList.add('evo-launch--paid-course');
+      root.replaceChildren(frame);
+      document.body.append(root);
     }
     if(state.paid){await lesson(true);return;}
     paint();
     window.addEventListener('message',async event=>{
       const d=event.data;
-      if(event.source!==frame.contentWindow||playing!=='first'||d?.token!==nonce)return;
-      if(d.type==='evo-first-lesson-help'){
-        const mode=['writing','dialogue','practice'].includes(d.mode)?d.mode:'help';
-        const prompt=typeof d.question==='string'?d.question.slice(0,1500):'';
-        const question=mode==='help'&&prompt?'Help me understand this exercise: '+prompt:prompt;
-        tutor(c,product,question,{mode,language:typeof d.language==='string'?d.language:pickLanguage()});
-      }
+      if(event.source!==frame.contentWindow||event.origin!==location.origin||d?.token!==nonce)return;
       if(d.type==='evo-first-lesson-complete'&&d.level===products[product][0].split(' ')[0]){
         try{
           state=await api(c,product,'first',{complete:true});
-          frame.remove();playing=null;paint();actions.scrollIntoView({block:'center'});
         }catch(error){showError(error);}
       }
     });
     action(()=>lesson(false));
-    if(param.get('lesson')==='1'&&!state.paid&&!state.first_complete)await lesson(false);
+    if(param.get('lesson')==='1')await lesson(false);
   }
 
   async function myCourses(){
