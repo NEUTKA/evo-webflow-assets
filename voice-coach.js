@@ -23,7 +23,7 @@ if(!guestId){
 }
 
 let isRegistered=false,timeUnlimited=false,accessDenied=false,questionsUsed=0,questionsLeft=10,voiceSecondsLeft=0,voiceSecondsLimit=0;
-let courseProduct=null;
+let courseProduct=null, quotaKind="", accessCode="";
 const GREETING_KEY="evo_voice_greeted_v1";let greeted=false,shouldGreet=false,introSent=false,replyPendingSince=null;
 try{greeted=sessionStorage.getItem(GREETING_KEY)==="1"}catch{}
 let voiceSessionId=null,pc=null,dc=null,micStream=null,sessionActive=false,connectionStarting=false;
@@ -41,17 +41,19 @@ function setStatus(state,label){
 function formatTime(sec){sec=Math.max(0,Math.floor(Number(sec)||0));return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0")}
 function updateUsage(){
   if(accessDenied)return;
-  if(isRegistered&&timeUnlimited){usage.textContent="Unlimited voice practice";return}
-  if(courseProduct){
-    usage.textContent=courseProduct.replace('plus','+').toUpperCase()+' · '+formatTime(voiceSecondsLeft)+' left · '+formatTime(voiceSecondsLimit-voiceSecondsLeft)+' used';
+  const label=quotaKind==="teacher"?"This billing month":quotaKind==="registered-trial"?"Free practice":quotaKind==="self-study"?"Self-study":courseProduct?.replace("plus","+").toUpperCase() || "Talk to AI";
+  if(!isRegistered){
+    const signup=document.createElement("a"), login=document.createElement("a");
+    signup.href="/login?tab=signup";signup.textContent="Create a free account";
+    login.href="/login";login.textContent="Log in";
+    usage.replaceChildren(signup," for 3 minutes of Talk to AI · ",login);
     return;
   }
-  if(isRegistered){
-    usage.textContent=voiceSecondsLeft<=0?"Daily 30-minute voice limit reached":formatTime(voiceSecondsLeft)+" voice time left today";
-  }else{
-    if(questionsLeft<=0||voiceSecondsLeft<=0){usage.textContent="Free Voice Coach limit reached";return}
-    const q=questionsLeft===1?"1 free question left":questionsLeft+" free questions left";
-    usage.textContent=q+" · "+formatTime(voiceSecondsLeft)+" trial time left";
+  if(accessCode==="ACCOUNT_ACCESS_REQUIRED"){usage.textContent="Confirm and finish setting up your account to use Talk to AI.";return}
+  usage.textContent=label+" · "+formatTime(voiceSecondsLeft)+" of "+formatTime(voiceSecondsLimit)+" left";
+  if(voiceSecondsLeft<=0 && quotaKind!=="teacher"){
+    const pricing=document.createElement("a");pricing.href="/pricing";pricing.textContent="Choose a plan";
+    usage.append(" · ",pricing);
   }
 }
 async function invokeVoice(body){
@@ -63,18 +65,27 @@ async function invokeVoice(body){
   const e=new Error(payload?.error||error.message||"Voice request failed");e.payload=payload;throw e;
 }
 function limitCode(error){return error?.payload?.code||""}
-function isGuestLimit(code){return["GUEST_LIMIT_REACHED","GUEST_QUESTION_LIMIT_REACHED","GUEST_TIME_LIMIT_REACHED"].includes(code)}
+function isGuestLimit(code){return["REGISTRATION_REQUIRED","GUEST_LIMIT_REACHED","GUEST_QUESTION_LIMIT_REACHED","GUEST_TIME_LIMIT_REACHED"].includes(code)}
 function lockGuest(show=true){
   startBtn.disabled=true;voiceSel.disabled=true;levelSel.disabled=true;updateUsage();
-  setStatus("ready","Free limit completed");if(show)guestModal.hidden=false;
+  setStatus("ready","Sign in to talk");
+  guestModal.querySelector("h2").textContent="Sign in to use Talk to AI";
+  guestModal.querySelector("p").textContent="Create a free account to get 3 minutes of voice practice.";
+  if(show)guestModal.hidden=false;
 }
 function lockDaily(show=true){
   voiceSecondsLeft=0;startBtn.disabled=true;voiceSel.disabled=true;levelSel.disabled=true;updateUsage();
-  setStatus("ready",courseProduct?"Course voice limit reached":"Daily voice limit completed");if(show&&!courseProduct)dailyModal.hidden=false;
+  setStatus("ready","Voice time used up");
+  dailyModal.querySelector("h2").textContent="Voice time used up";
+  dailyModal.querySelector(".evc-modal-icon").textContent="✓";
+  dailyModal.querySelector("p").textContent=quotaKind==="teacher"?"Your minutes renew with your next paid month.":"Choose a plan to get more Talk to AI time.";
+  if(show)dailyModal.hidden=false;
 }
 dailyClose.addEventListener("click",()=>dailyModal.hidden=true);
 
 function applyUsage(d){
+  if(d.quota_kind!==undefined)quotaKind=d.quota_kind;
+  accessCode=d.code || "";
   if(d.registered!=null){isRegistered=!!d.registered;courseProduct=d.course_product||null;}
   if(d.time_unlimited!=null||!isRegistered)timeUnlimited=isRegistered&&d.time_unlimited===true;
   if(timeUnlimited){voiceSecondsLeft=Infinity;voiceSecondsLimit=Infinity}
@@ -90,7 +101,8 @@ async function loadStatus(){
   try{
     const d=await invokeVoice({action:"status",guest_id:guestId});applyUsage(d);
     if(!isRegistered&&(questionsLeft<=0||voiceSecondsLeft<=0)){lockGuest(false);return false}
-    if(courseProduct&&d.allowed===false&&voiceSecondsLeft>0){setStatus("ready","Course voice is currently unavailable");return false}
+    if(d.allowed===false && voiceSecondsLeft>0){setStatus("ready","Talk to AI is temporarily unavailable");return false}
+    if(accessCode==="ACCOUNT_ACCESS_REQUIRED"){startBtn.disabled=true;setStatus("ready","Confirm your account");return false}
     if(isRegistered&&!timeUnlimited&&voiceSecondsLeft<=0){lockDaily(false);return false}
     return true;
   }catch(e){if(limitCode(e)==="SUBSCRIPTION_REQUIRED")requireSubscription();else{usage.textContent="Voice access could not be checked. Please try again.";setStatus("ready","Could not check access")}return false}
