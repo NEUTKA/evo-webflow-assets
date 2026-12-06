@@ -50,6 +50,10 @@ function updateUsage(){
     return;
   }
   if(accessCode==="ACCOUNT_ACCESS_REQUIRED"){usage.textContent="Confirm and finish setting up your account to use Talk to AI.";return}
+  if(quotaKind==="personal-unlimited"){
+    usage.textContent=voiceSecondsLeft>0?"Unlimited voice practice":"Unlimited voice access ended";
+    return;
+  }
   usage.textContent=label+" · "+formatTime(voiceSecondsLeft)+" of "+formatTime(voiceSecondsLimit)+" left";
   if(voiceSecondsLeft<=0 && quotaKind!=="teacher"){
     const pricing=document.createElement("a");pricing.href="/pricing";pricing.textContent="Choose a plan";
@@ -88,7 +92,7 @@ function applyUsage(d){
   accessCode=d.code || "";
   if(d.registered!=null){isRegistered=!!d.registered;courseProduct=d.course_product||null;}
   if(d.time_unlimited!=null||!isRegistered)timeUnlimited=isRegistered&&d.time_unlimited===true;
-  if(timeUnlimited){voiceSecondsLeft=Infinity;voiceSecondsLimit=Infinity}
+  if(timeUnlimited && d.allowed!==false){voiceSecondsLeft=Infinity;voiceSecondsLimit=Infinity}
   else{voiceSecondsLeft=Number(d.seconds_left??voiceSecondsLeft);voiceSecondsLimit=Number(d.seconds_limit??voiceSecondsLimit)}
   if(!isRegistered){questionsUsed=Number(d.questions_used??questionsUsed);questionsLeft=Number(d.questions_left??questionsLeft)}
   updateUsage();

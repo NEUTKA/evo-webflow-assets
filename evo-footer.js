@@ -209,6 +209,7 @@
       $('.ee-v-usage').textContent=accessCode==='REGISTRATION_REQUIRED'?'Create a free account to get 3 minutes of Talk to AI.'
         :accessCode==='ACCOUNT_ACCESS_REQUIRED'?'Confirm and finish setting up your account to use Talk to AI.'
         :locked && remaining>0?'Talk to AI is temporarily unavailable.'
+        :quotaKind==='personal-unlimited'?(locked?'Unlimited voice access ended':'Unlimited voice practice')
         :locked?label+' · voice time used up'
         :quotaKind?label+' · '+format(remaining)+' of '+format(courseLimit)+' left':'';
     }
