@@ -54,12 +54,13 @@
       position: relative !important;
       overflow: visible !important;
     }
+    /* Exact button width (no overhanging shelf past rounded corners!) */
     .evo-snow-cap-canvas {
       position: absolute;
-      left: -2px;
-      top: -13px;
-      width: calc(100% + 4px);
-      height: 20px;
+      left: 0;
+      top: -12px;
+      width: 100%;
+      height: 30px;
       pointer-events: none;
       z-index: 6;
       transition: opacity .25s ease;
@@ -72,7 +73,7 @@
     .evo-footer-snow-canvas {
       position: absolute;
       left: 0;
-      top: -24px;
+      top: -22px;
       width: 100%;
       height: 30px;
       pointer-events: none;
@@ -80,16 +81,15 @@
       transition: opacity .35s ease;
     }
 
-    /* Subtle winter frost along viewport bottom */
     #evo-bottom-frost {
       position: fixed;
       left: 0;
       right: 0;
       bottom: 0;
-      height: 20px;
+      height: 18px;
       pointer-events: none;
       z-index: 9997;
-      background: linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(219,234,254,0.45) 62%, rgba(255,255,255,0.78) 100%);
+      background: linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(219,234,254,0.38) 65%, rgba(255,255,255,0.72) 100%);
       transition: opacity .35s ease;
     }
 
@@ -117,7 +117,7 @@
       transform: translateY(-1px);
     }
     @media (max-width: 640px) {
-      .evo-footer-snow-canvas { height: 22px; top: -17px; }
+      .evo-footer-snow-canvas { height: 22px; top: -16px; }
       #evo-snow-toggle { right: 10px; bottom: 10px; padding: 6px 9px; font-size: 11px; }
     }
   `;
@@ -145,6 +145,9 @@
   let vh = window.innerHeight;
   let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
+  const buttonEntries = new Map();
+  const footerEntries = new Map();
+
   function resizeViewport() {
     vw = window.innerWidth;
     vh = window.innerHeight;
@@ -155,15 +158,25 @@
     buttonEntries.forEach((e) => { e.needsResize = true; });
     footerEntries.forEach((e) => { e.needsResize = true; });
   }
-
-  const buttonEntries = new Map();
-  const footerEntries = new Map();
-
   resizeViewport();
   window.addEventListener('resize', resizeViewport, { passive: true });
 
-  /* ===== Snowflakes & Clump Shed Particles ===== */
-  const flakeCount = vw < 640 ? 68 : 128;
+  /* ===== Soft Pre-rendered Snowflake Sprite (no hard bubble rings!) ===== */
+  const spriteSize = 24;
+  const sprite = document.createElement('canvas');
+  sprite.width = spriteSize;
+  sprite.height = spriteSize;
+  const sctx = sprite.getContext('2d');
+  const sg = sctx.createRadialGradient(12, 12, 1, 12, 12, 11);
+  sg.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  sg.addColorStop(0.42, 'rgba(245, 250, 255, 0.92)');
+  sg.addColorStop(0.72, 'rgba(186, 214, 252, 0.42)');
+  sg.addColorStop(1, 'rgba(186, 214, 252, 0)');
+  sctx.fillStyle = sg;
+  sctx.fillRect(0, 0, spriteSize, spriteSize);
+
+  /* ===== Snowflakes & Click-Shed Particles ===== */
+  const flakeCount = vw < 640 ? 64 : 118;
   const flakes = [];
   const shedParticles = [];
 
@@ -171,14 +184,14 @@
     const depth = 0.25 + Math.random() * 0.75;
     return {
       x: Math.random() * vw,
-      y: randomY ? Math.random() * vh : -8 - Math.random() * 48,
-      r: 1.5 + depth * 2.9,
-      vy: 0.6 + depth * 1.15,
-      vx: (Math.random() - 0.5) * 0.38,
-      swayAmp: 0.25 + Math.random() * 0.72,
-      swayFreq: 0.009 + Math.random() * 0.016,
+      y: randomY ? Math.random() * vh : -10 - Math.random() * 44,
+      r: 2.0 + depth * 3.4,
+      vy: 0.58 + depth * 1.05,
+      vx: (Math.random() - 0.5) * 0.35,
+      swayAmp: 0.22 + Math.random() * 0.65,
+      swayFreq: 0.008 + Math.random() * 0.015,
       phase: Math.random() * Math.PI * 2,
-      alpha: 0.58 + depth * 0.38
+      alpha: 0.55 + depth * 0.42
     };
   }
   for (let i = 0; i < flakeCount; i++) flakes.push(makeFlake(true));
@@ -189,155 +202,240 @@
     let spawned = 0;
     for (let i = 0; i < n; i++) {
       const h = entry.heights[i];
-      if (h < 0.4) continue;
+      if (h < 0.35) continue;
       const clumps = h > 5 ? 2 : 1;
       for (let c = 0; c < clumps; c++) {
         spawned++;
         shedParticles.push({
-          x: rect.left + i * stepX + (Math.random() - 0.5) * 6,
-          y: rect.top - Math.random() * Math.min(10, h),
-          vx: (Math.random() - 0.5) * 3.1,
-          vy: -0.9 - Math.random() * 2.1,
-          gravity: 0.11 + Math.random() * 0.06,
-          r: 1.8 + Math.random() * (1.8 + h * 0.16),
-          alpha: 0.96,
-          decay: 0.014 + Math.random() * 0.012
+          x: rect.left + i * stepX + (Math.random() - 0.5) * 5,
+          y: rect.top + (entry.surfaceOffsets ? entry.surfaceOffsets[i] : 0) - Math.random() * Math.min(8, h),
+          vx: (Math.random() - 0.5) * 2.9,
+          vy: -0.8 - Math.random() * 1.9,
+          gravity: 0.11 + Math.random() * 0.05,
+          r: 2.2 + Math.random() * (2.0 + h * 0.18),
+          alpha: 0.95,
+          decay: 0.015 + Math.random() * 0.012
         });
       }
     }
-    // Always give crisp feedback burst even early in accumulation
-    const minBurst = Math.max(0, 18 - spawned);
+    const minBurst = Math.max(0, 16 - spawned);
     for (let k = 0; k < minBurst; k++) {
       shedParticles.push({
-        x: rect.left + 8 + Math.random() * Math.max(10, rect.width - 16),
-        y: rect.top + (Math.random() - 0.5) * 3,
-        vx: (Math.random() - 0.5) * 2.6,
-        vy: -0.7 - Math.random() * 1.8,
+        x: rect.left + 10 + Math.random() * Math.max(10, rect.width - 20),
+        y: rect.top + 1,
+        vx: (Math.random() - 0.5) * 2.4,
+        vy: -0.6 - Math.random() * 1.6,
         gravity: 0.1 + Math.random() * 0.05,
-        r: 1.6 + Math.random() * 2.3,
-        alpha: 0.94,
-        decay: 0.016 + Math.random() * 0.012
+        r: 2.0 + Math.random() * 2.6,
+        alpha: 0.92,
+        decay: 0.017 + Math.random() * 0.012
       });
     }
   }
 
-  /* ===== Organic Heightmap Snow Renderer (Buttons & Footer) ===== */
-  function makeContourWeights(cols, seed) {
-    const w = new Float32Array(cols);
+  /* ===== Exact Rounded-Corner Geometry & Fluffy Contour ===== */
+  function readCornerRadii(el, w, h) {
+    try {
+      const cs = window.getComputedStyle(el);
+      const maxR = Math.min(w * 0.45, h * 0.5, 22);
+      const rL = Math.min(maxR, Math.max(0, parseFloat(cs.borderTopLeftRadius) || 0));
+      const rR = Math.min(maxR, Math.max(0, parseFloat(cs.borderTopRightRadius) || 0));
+      return { rL, rR };
+    } catch (_) {
+      return { rL: 12, rR: 12 };
+    }
+  }
+
+  function computeButtonSurface(entry, cssW, btnH) {
+    const { rL, rR } = entry.isFooter
+      ? { rL: 0, rR: 0 }
+      : readCornerRadii(entry.el, cssW, btnH);
+
+    const cols = entry.cols;
+    const surf = new Float32Array(cols);
+    const slopeWeight = new Float32Array(cols);
+
     for (let i = 0; i < cols; i++) {
       const t = i / (cols - 1);
-      // Taper gently at left/right corners like real snow resting on a rounded button
-      const edgeTaper = Math.pow(Math.sin(t * Math.PI), 0.42);
-      const wave =
-        0.74 +
-        0.16 * Math.sin(t * Math.PI * 3.2 + seed) +
-        0.10 * Math.cos(t * Math.PI * 6.5 + seed * 1.7);
-      w[i] = Math.max(0.18, edgeTaper * wave);
+      const x = t * cssW;
+      let yOff = 0;
+      let slopeW = 1;
+
+      if (rL > 1 && x < rL) {
+        const dx = rL - x;
+        const rad = Math.sqrt(Math.max(0, rL * rL - dx * dx));
+        yOff = rL - rad;
+        // cos(theta) = rad / rL -> snow slides off steeper vertical edges, hugs top curve naturally
+        const cosT = rad / rL;
+        slopeW = Math.pow(Math.max(0, (cosT - 0.22) / 0.78), 1.35);
+      } else if (rR > 1 && x > cssW - rR) {
+        const dx = x - (cssW - rR);
+        const rad = Math.sqrt(Math.max(0, rR * rR - dx * dx));
+        yOff = rR - rad;
+        const cosT = rad / rR;
+        slopeW = Math.pow(Math.max(0, (cosT - 0.22) / 0.78), 1.35);
+      } else if (entry.isFooter) {
+        slopeW = Math.pow(Math.sin(t * Math.PI), 0.22);
+      }
+
+      // Organic multi-lobe fluffy snow waves so snow forms soft natural pillows instead of a flat line
+      const pillowWave =
+        0.72 +
+        0.18 * Math.sin(t * Math.PI * 2.6 + entry.seed) +
+        0.12 * Math.cos(t * Math.PI * 5.2 + entry.seed * 1.9);
+
+      surf[i] = yOff;
+      slopeWeight[i] = Math.max(0, slopeW * pillowWave);
     }
-    return w;
+
+    entry.surfaceOffsets = surf;
+    entry.contour = slopeWeight;
   }
 
   function depositSnow(entry, normX, amount) {
+    if (!entry.contour) return;
     const idx = Math.round(normX * (entry.cols - 1));
     if (idx < 0 || idx >= entry.cols) return;
     const h = entry.heights;
-    const cap = entry.maxH * entry.contour[idx];
-    // Spread onto center & neighbors for natural powder mounding
-    h[idx] = Math.min(cap, h[idx] + amount);
-    if (idx > 0) h[idx - 1] = Math.min(entry.maxH * entry.contour[idx - 1], h[idx - 1] + amount * 0.62);
-    if (idx < entry.cols - 1) h[idx + 1] = Math.min(entry.maxH * entry.contour[idx + 1], h[idx + 1] + amount * 0.62);
-    if (idx > 1) h[idx - 2] = Math.min(entry.maxH * entry.contour[idx - 2], h[idx - 2] + amount * 0.25);
-    if (idx < entry.cols - 2) h[idx + 2] = Math.min(entry.maxH * entry.contour[idx + 2], h[idx + 2] + amount * 0.25);
+    const spread = [
+      [0, 1.0],
+      [-1, 0.68], [1, 0.68],
+      [-2, 0.34], [2, 0.34],
+      [-3, 0.14], [3, 0.14]
+    ];
+    for (let s = 0; s < spread.length; s++) {
+      const k = idx + spread[s][0];
+      if (k < 0 || k >= entry.cols) continue;
+      const cap = entry.maxH * entry.contour[k];
+      if (cap <= 0.1) continue;
+      h[k] = Math.min(cap, h[k] + amount * spread[s][1]);
+    }
     entry.dirty = true;
   }
 
   function relaxPowder(entry) {
     const h = entry.heights;
+    const c = entry.contour;
+    if (!c) return;
     const n = entry.cols;
     for (let i = 1; i < n - 1; i++) {
+      const cap = entry.maxH * c[i];
+      if (cap <= 0.08) {
+        h[i] = 0;
+        continue;
+      }
       const avg = (h[i - 1] + h[i] * 2 + h[i + 1]) * 0.25;
-      h[i] = h[i] * 0.88 + avg * 0.12;
+      h[i] = Math.min(cap, h[i] * 0.84 + avg * 0.16);
     }
+    h[0] = Math.min(entry.maxH * c[0], h[0]);
+    h[n - 1] = Math.min(entry.maxH * c[n - 1], h[n - 1]);
   }
 
   function drawSnowDrift(entry) {
+    const el = entry.el;
     const c = entry.canvas;
     const cssW = Math.max(20, Math.round(c.clientWidth));
-    const cssH = Math.max(16, Math.round(c.clientHeight));
-    if (entry.needsResize || c.width !== Math.floor(cssW * dpr) || c.height !== Math.floor(cssH * dpr)) {
+    const cssH = Math.max(20, Math.round(c.clientHeight));
+    const btnH = Math.max(24, Math.round(el.clientHeight));
+
+    if (entry.needsResize || !entry.surfaceOffsets || c.width !== Math.floor(cssW * dpr) || c.height !== Math.floor(cssH * dpr)) {
       c.width = Math.floor(cssW * dpr);
       c.height = Math.floor(cssH * dpr);
+      computeButtonSurface(entry, cssW, btnH);
       entry.needsResize = false;
     }
+
     const g = entry.ctx;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, cssW, cssH);
 
-    let maxPresent = 0;
-    for (let i = 0; i < entry.cols; i++) {
-      if (entry.heights[i] > maxPresent) maxPresent = entry.heights[i];
+    const n = entry.cols;
+    const h = entry.heights;
+    const surf = entry.surfaceOffsets;
+
+    // Find active span where snow actually sits (so corners stay 100% clean and curve-hugging!)
+    let first = -1;
+    let last = -1;
+    for (let i = 0; i < n; i++) {
+      if (h[i] > 0.2) {
+        if (first === -1) first = i;
+        last = i;
+      }
     }
-    if (maxPresent < 0.25) return;
+    if (first === -1 || last - first < 2) {
+      entry.dirty = false;
+      return;
+    }
 
-    const baseY = entry.baseY; // Baseline where snow meets top border of button/footer
-    const stepX = cssW / (entry.cols - 1);
+    const baseY = entry.baseY; // Y coordinate in canvas corresponding to button's exact top border (y=0)
+    const stepX = cssW / (n - 1);
 
-    // 1) Soft cool ice shadow cast downward onto button/footer edge (makes snow pop on white buttons!)
+    // Build smooth closed snow pillow hugging the exact curved surfaceY(x)
     g.save();
     g.beginPath();
-    g.moveTo(0, baseY + 1);
-    for (let i = 0; i < entry.cols; i++) {
+
+    // Start smoothly tucked onto the left curved surface
+    const startX = first * stepX;
+    const startBaseY = baseY + surf[first];
+    g.moveTo(startX, startBaseY + 0.5);
+
+    // Top fluffy organic snow crest (left -> right)
+    for (let i = first; i <= last; i++) {
       const x = i * stepX;
-      const y = baseY - entry.heights[i];
-      if (i === 0) g.lineTo(x, y);
-      else {
+      const y = baseY + surf[i] - h[i];
+      if (i === first) {
+        g.lineTo(x, y);
+      } else {
         const px = (i - 1) * stepX;
-        const py = baseY - entry.heights[i - 1];
+        const py = baseY + surf[i - 1] - h[i - 1];
         g.quadraticCurveTo(px, py, (px + x) * 0.5, (py + y) * 0.5);
       }
     }
-    g.lineTo(cssW, baseY - entry.heights[entry.cols - 1]);
-    // Gentle organic bottom overhang draping 2–4px over top lip
-    for (let i = entry.cols - 1; i >= 0; i--) {
+    const endX = last * stepX;
+    const endBaseY = baseY + surf[last];
+    g.lineTo(endX, endBaseY + 0.5);
+
+    // Bottom edge hugging the button's exact curve + soft organic melt drape (right -> left)
+    for (let i = last; i >= first; i--) {
       const x = i * stepX;
-      const ratio = entry.heights[i] / entry.maxH;
-      const drape = ratio > 0.12
-        ? Math.min(entry.maxDrape, ratio * entry.maxDrape * (0.7 + 0.3 * Math.sin(i * 0.85 + entry.seed)))
-        : 0;
-      g.lineTo(x, baseY + drape);
+      const thicknessRatio = Math.min(1, h[i] / entry.maxH);
+      // Soft pillowy bottom lip overlapping just 1.5–4.5px onto the top face of the button
+      const drapeWave = 0.65 + 0.35 * Math.sin(i * 0.9 + entry.seed * 1.4);
+      const drape = thicknessRatio > 0.08 ? thicknessRatio * entry.maxDrape * drapeWave : 0;
+      const y = baseY + surf[i] + drape;
+      if (i === last) {
+        g.lineTo(x, y);
+      } else {
+        const nx = (i + 1) * stepX;
+        const nr = Math.min(1, h[i + 1] / entry.maxH);
+        const nd = nr > 0.08 ? nr * entry.maxDrape * (0.65 + 0.35 * Math.sin((i + 1) * 0.9 + entry.seed * 1.4)) : 0;
+        const ny = baseY + surf[i + 1] + nd;
+        g.quadraticCurveTo(nx, ny, (nx + x) * 0.5, (ny + y) * 0.5);
+      }
     }
     g.closePath();
 
-    const grad = g.createLinearGradient(0, baseY - entry.maxH, 0, baseY + entry.maxDrape + 1);
+    // Soft 3D snow shading (bright pure white top -> gentle cool underside shading, NO hard blue outline!)
+    const grad = g.createLinearGradient(0, baseY - entry.maxH, 0, baseY + entry.maxDrape + 6);
     grad.addColorStop(0, '#ffffff');
-    grad.addColorStop(0.62, '#f2f7ff');
-    grad.addColorStop(1, '#dbeafe');
+    grad.addColorStop(0.58, '#f7faff');
+    grad.addColorStop(0.88, '#e6f0fe');
+    grad.addColorStop(1, '#d7e6fc');
 
-    g.shadowColor = 'rgba(30, 64, 175, 0.24)';
+    g.shadowColor = 'rgba(15, 28, 63, 0.22)';
     g.shadowBlur = 4;
-    g.shadowOffsetY = 2;
+    g.shadowOffsetX = 0;
+    g.shadowOffsetY = 1.6;
     g.fillStyle = grad;
     g.fill();
 
-    // Crisp icy rim stroke so snow pillow reads clearly even on pure white buttons
+    // Very soft subtle contour shadow on bottom only so white buttons still clearly show snow without hard lines
     g.shadowColor = 'transparent';
-    g.lineWidth = 0.9;
-    g.strokeStyle = 'rgba(147, 197, 253, 0.72)';
+    g.lineWidth = 0.6;
+    g.strokeStyle = 'rgba(148, 179, 224, 0.38)';
     g.stroke();
 
-    // Subtle sunlit top-crest bright highlight
-    g.beginPath();
-    for (let i = 1; i < entry.cols - 1; i++) {
-      const x = i * stepX;
-      const y = baseY - entry.heights[i] + 1.1;
-      if (i === 1) g.moveTo(x, y);
-      else g.lineTo(x, y);
-    }
-    g.lineWidth = 1.3;
-    g.strokeStyle = 'rgba(255, 255, 255, 0.95)';
-    g.stroke();
     g.restore();
-
     entry.dirty = false;
   }
 
@@ -352,7 +450,7 @@
     c.setAttribute('aria-hidden', 'true');
     el.appendChild(c);
 
-    const cols = 32;
+    const cols = 40;
     const seed = Math.random() * Math.PI * 2;
     const entry = {
       el,
@@ -360,18 +458,21 @@
       ctx: c.getContext('2d'),
       cols,
       heights: new Float32Array(cols),
-      contour: makeContourWeights(cols, seed),
+      contour: null,
+      surfaceOffsets: null,
+      isFooter: false,
       seed,
-      maxH: 12.5,
-      baseY: 14,
-      maxDrape: 3.6,
+      maxH: 10.5,
+      baseY: 12,
+      maxDrape: 4.4,
       startedAt: performance.now(),
       dirty: true,
       needsResize: true
     };
-    // Subtle starting dusting so visitors immediately notice snow landing
+    computeButtonSurface(entry, Math.max(40, el.clientWidth || 160), Math.max(32, el.clientHeight || 48));
+    // Gentle initial natural frosting (~18%) so snow already hugs the curved top softly
     for (let i = 0; i < cols; i++) {
-      entry.heights[i] = entry.maxH * entry.contour[i] * 0.14;
+      entry.heights[i] = entry.maxH * entry.contour[i] * 0.18;
     }
     buttonEntries.set(el, entry);
 
@@ -403,7 +504,7 @@
     c.setAttribute('aria-hidden', 'true');
     el.appendChild(c);
 
-    const cols = 88;
+    const cols = 92;
     const seed = Math.random() * Math.PI * 2;
     const entry = {
       el,
@@ -411,17 +512,20 @@
       ctx: c.getContext('2d'),
       cols,
       heights: new Float32Array(cols),
-      contour: makeContourWeights(cols, seed),
+      contour: null,
+      surfaceOffsets: null,
+      isFooter: true,
       seed,
-      maxH: 21,
-      baseY: 23,
-      maxDrape: 5,
+      maxH: 19,
+      baseY: 22,
+      maxDrape: 5.5,
       startedAt: performance.now(),
       dirty: true,
       needsResize: true
     };
+    computeButtonSurface(entry, Math.max(300, el.clientWidth || vw), Math.max(60, el.clientHeight || 120));
     for (let i = 0; i < cols; i++) {
-      entry.heights[i] = entry.maxH * entry.contour[i] * 0.24;
+      entry.heights[i] = entry.maxH * entry.contour[i] * 0.25;
     }
     footerEntries.set(el, entry);
   }
@@ -461,8 +565,8 @@
         return;
       }
       const r = el.getBoundingClientRect();
-      if (r.width > 10 && r.height > 10 && r.bottom > -20 && r.top < vh + 20) {
-        list.push({ rect: r, entry, deposit: 0.42 });
+      if (r.width > 12 && r.height > 12 && r.bottom > -20 && r.top < vh + 20) {
+        list.push({ rect: r, entry, deposit: 0.4 });
       }
     });
     footerEntries.forEach((entry, el) => {
@@ -479,10 +583,10 @@
   }
 
   function advanceNaturalAccumulation(entry, now) {
+    if (!entry.contour) return;
     const duration = BASE_ACCUMULATION_MS / speedMultiplier;
     const elapsed = Math.max(0, now - entry.startedAt);
     const linear = Math.min(1, elapsed / duration);
-    // Natural floor curve over 5 minutes while preserving organic bumps from direct flake landings
     const targetFloor = linear === 0 ? 0 : Math.pow(linear, 0.72);
     let changed = false;
     for (let i = 0; i < entry.cols; i++) {
@@ -512,7 +616,7 @@
 
     ctx.clearRect(0, 0, vw, vh);
 
-    // 1) Update & draw falling snowflakes + real landing collisions on buttons & footer
+    // 1) Falling snowflakes + real landing along curved top edge of buttons & footer
     for (let i = 0; i < flakes.length; i++) {
       const f = flakes[i];
       const prevY = f.y;
@@ -520,31 +624,20 @@
       f.x += f.vx + Math.sin(f.phase) * f.swayAmp;
       f.y += f.vy;
 
-      // Check real landing on any visible button or footer top surface
       let landed = false;
       for (let t = 0; t < visibleTargets.length; t++) {
         const tgt = visibleTargets[t];
         const r = tgt.rect;
+        const margin = tgt.entry.isFooter ? 2 : Math.min(10, r.width * 0.08);
         if (
-          f.x >= r.left + 2 &&
-          f.x <= r.right - 2 &&
-          prevY <= r.top + 3 &&
-          f.y >= r.top - 3
+          f.x >= r.left + margin &&
+          f.x <= r.right - margin &&
+          prevY <= r.top + 4 &&
+          f.y >= r.top - 2
         ) {
           const normX = (f.x - r.left) / r.width;
-          depositSnow(tgt.entry, normX, tgt.deposit * (0.65 + f.r * 0.18));
+          depositSnow(tgt.entry, normX, tgt.deposit * (0.6 + f.r * 0.14));
           relaxPowder(tgt.entry);
-          // Tiny landing puff
-          shedParticles.push({
-            x: f.x,
-            y: r.top - 1,
-            vx: (Math.random() - 0.5) * 0.8,
-            vy: -0.35 - Math.random() * 0.45,
-            gravity: 0.04,
-            r: 1.1,
-            alpha: 0.65,
-            decay: 0.05
-          });
           flakes[i] = makeFlake(false);
           landed = true;
           break;
@@ -552,26 +645,19 @@
       }
       if (landed) continue;
 
-      if (f.y > vh + 10) {
+      if (f.y > vh + 12) {
         flakes[i] = makeFlake(false);
         continue;
       }
-      if (f.x < -12) f.x = vw + 10;
-      if (f.x > vw + 12) f.x = -10;
+      if (f.x < -14) f.x = vw + 12;
+      if (f.x > vw + 14) f.x = -12;
 
-      // Crisp snowflake visible on BOTH light white backgrounds and dark blue buttons
-      ctx.beginPath();
-      ctx.arc(f.x, f.y, f.r + 0.9, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(147, 197, 253, ${(f.alpha * 0.36).toFixed(2)})`;
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(255, 255, 255, ${f.alpha.toFixed(2)})`;
-      ctx.fill();
+      const d = f.r * 2.2;
+      ctx.globalAlpha = f.alpha;
+      ctx.drawImage(sprite, f.x - d * 0.5, f.y - d * 0.5, d, d);
     }
 
-    // 2) Draw falling snow clumps when buttons are clicked
+    // 2) Shed snow clumps on button click
     for (let i = shedParticles.length - 1; i >= 0; i--) {
       const p = shedParticles[i];
       p.vy += p.gravity;
@@ -582,18 +668,13 @@
         shedParticles.splice(i, 1);
         continue;
       }
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r + 0.8, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(147, 197, 253, ${(p.alpha * 0.38).toFixed(2)})`;
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(255, 255, 255, ${p.alpha.toFixed(2)})`;
-      ctx.fill();
+      const d = p.r * 2.2;
+      ctx.globalAlpha = Math.max(0, p.alpha);
+      ctx.drawImage(sprite, p.x - d * 0.5, p.y - d * 0.5, d, d);
     }
+    ctx.globalAlpha = 1;
 
-    // 3) Periodic organic growth + redraw dirty button/footer snowdrifts
+    // 3) Smooth 5-min accumulation & redraw
     if (now - lastAccumTick > 140) {
       lastAccumTick = now;
       buttonEntries.forEach((entry) => {
