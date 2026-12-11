@@ -68,8 +68,153 @@
   function priceDetails(product,quote){
     const amd=product==='self-study'?10900:(quote?.amd||10000);
     const usd=Math.round(amd/(quote?.amdPerUsd||360));
+    const lang=String(document.querySelector('.evp[data-evo-page="pricing"]')?.getAttribute('lang')||pickLanguage()||'en').slice(0,2);
+    const guaranteeCopy={
+      ru:'Не подошёл уровень? Бесплатно переключим на соседний в течение 3 дней после оплаты.',
+      hy:'Մակարդակը չհամապատասխանե՞ց։ Վճարումից հետո 3 օրվա ընթացքում անվճար կփոխենք հարևան մակարդակի։',
+      en:'Wrong level? We will switch you to an adjacent level for free within 3 days of payment.'
+    }[lang]||'Wrong level? We will switch you to an adjacent level for free within 3 days of payment.';
+    const guarantee=product==='self-study'?'':`<div class="evo-level-guarantee" data-evo-guarantee><span>🔄</span><span>${escape(guaranteeCopy)}</span></div>`;
     return `<div class="evo-price-details" data-evo-fx-amd="${amd}"><strong class="evo-price-usd" data-evo-fx-primary>≈ $${usd} USD</strong>
-      <p data-evo-fx-sub><strong>${money(product)}</strong> charged once</p><p>90 days of access · 120 minutes of AI speaking practice</p></div>`;
+      <p data-evo-fx-sub><strong>${money(product)}</strong> charged once</p><p>90 days of access · 120 minutes of AI speaking practice</p>${guarantee}</div>`;
+  }
+  function checkoutTrustHtml(){
+    const lang=String(document.querySelector('.evp[data-evo-page="pricing"]')?.getAttribute('lang')||pickLanguage()||'en').slice(0,2);
+    const t=({
+      ru:[
+        ['Разовый платёж',' — никаких скрытых подписок и автосписаний.'],
+        ['14 дней гарантии возврата',' — вернём деньги по нашей политике возврата, если курс не подойдёт.'],
+        ['Безопасная оплата картой',' — официальный защищённый платёжный шлюз банка.']
+      ],
+      hy:[
+        ['Մեկանգամյա վճարում',' — առանց թաքնված բաժանորդագրությունների և ավտոմատ գանձումների։'],
+        ['14 օրվա վերադարձի երաշխիք',' — գումարի վերադարձ՝ եթե դասընթացը չհամապատասխանի։'],
+        ['Անվտանգ քարտային վճարում',' — բանկի պաշտոնական պաշտպանված վճարային համակարգով։']
+      ],
+      en:[
+        ['One-time payment',' — no hidden subscriptions or automatic renewals.'],
+        ['14-day money-back guarantee',' — covered by our 14-day refund policy if the course does not fit.'],
+        ['Secure card payment',' — processed via official bank checkout.']
+      ]
+    })[lang]||[
+      ['One-time payment',' — no hidden subscriptions or automatic renewals.'],
+      ['14-day money-back guarantee',' — covered by our 14-day refund policy if the course does not fit.'],
+      ['Secure card payment',' — processed via official bank checkout.']
+    ];
+    return `<div class="evo-trust-box" data-evo-trust>
+      <div class="evo-trust-grid">
+        <div class="evo-trust-item"><span class="evo-trust-ico">✓</span><span><strong>${escape(t[0][0])}</strong>${escape(t[0][1])}</span></div>
+        <div class="evo-trust-item"><span class="evo-trust-ico">✓</span><span><strong>${escape(t[1][0])}</strong>${escape(t[1][1])}</span></div>
+        <div class="evo-trust-item"><span class="evo-trust-ico">🔒</span><span><strong>${escape(t[2][0])}</strong>${escape(t[2][1])}</span></div>
+      </div>
+      <div class="evo-pay-brands" aria-label="Accepted payment cards">
+        <span class="evo-pay-chip"><svg viewBox="0 0 60 20" aria-hidden="true"><text x="0" y="16" fill="#1434CB" font-family="system-ui,Arial,sans-serif" font-weight="900" font-style="italic" font-size="18">VISA</text></svg></span>
+        <span class="evo-pay-chip"><svg viewBox="0 0 32 20" aria-hidden="true"><circle cx="11" cy="10" r="8" fill="#EB001B"/><circle cx="21" cy="10" r="8" fill="#F79E1B" fill-opacity=".92"/></svg>Mastercard</span>
+        <span class="evo-pay-chip"><svg viewBox="0 0 54 20" aria-hidden="true"><text x="0" y="16" fill="#0F57AB" font-family="system-ui,Arial,sans-serif" font-weight="900" font-style="italic" font-size="17">ArCa</text></svg></span>
+        <span class="evo-pay-chip"><svg viewBox="0 0 44 20" aria-hidden="true"><text x="0" y="16" fill="#0F754E" font-family="system-ui,Arial,sans-serif" font-weight="900" font-size="17">MIR</text></svg></span>
+      </div>
+    </div>`;
+  }
+  function mountLesson1Guide(frame){
+    try{if(sessionStorage.getItem('evo_l1_guide_closed')==='1')return;}catch{}
+    if(root.querySelector('.evo-l1-guide'))return;
+    const lang=String(pickLanguage()||'en').slice(0,2);
+    const copy=({
+      ru:{
+        title:'Попробуйте 3 фишки на 1-м уроке:',
+        s1:'Выделите любое слово — перевод',
+        s2:'Нажмите Save to Cards',
+        s3:'Скажите 1 фразу AI-голосу',
+        done:'Отлично! Вы попробовали все 3 инструмента'
+      },
+      hy:{
+        title:'Փորձեք 3 գործիք 1-ին դասում․',
+        s1:'Նշեք ցանկացած բառ՝ թարգմանության համար',
+        s2:'Սեղմեք Save to Cards',
+        s3:'Ասեք 1 արտահայտություն AI ձայնին',
+        done:'Հիանալի է․ դուք փորձեցիք բոլոր 3 գործիքները'
+      },
+      en:{
+        title:'Try 3 tools in Lesson 1:',
+        s1:'Select any word to translate',
+        s2:'Click Save to Cards',
+        s3:'Say 1 phrase to AI Voice',
+        done:'Awesome! You tried all 3 Evo-English tools'
+      }
+    })[lang]||{
+      title:'Try 3 tools in Lesson 1:',
+      s1:'Select any word to translate',
+      s2:'Click Save to Cards',
+      s3:'Say 1 phrase to AI Voice',
+      done:'Awesome! You tried all 3 Evo-English tools'
+    };
+    const bar=document.createElement('div');
+    bar.className='evo-l1-guide';
+    bar.setAttribute('role','region');
+    bar.setAttribute('aria-label','Lesson 1 quick start');
+    bar.innerHTML=`<div class="evo-l1-guide-title"><span>✨</span><span data-l1-title>${escape(copy.title)}</span></div>
+      <div class="evo-l1-steps">
+        <button type="button" class="evo-l1-step" data-l1-step="translate"><span class="evo-l1-step-num">1</span><span>${escape(copy.s1)}</span></button>
+        <button type="button" class="evo-l1-step" data-l1-step="card"><span class="evo-l1-step-num">2</span><span>${escape(copy.s2)}</span></button>
+        <button type="button" class="evo-l1-step" data-l1-step="voice"><span class="evo-l1-step-num">3</span><span>${escape(copy.s3)}</span></button>
+      </div>
+      <button type="button" class="evo-l1-close" aria-label="Close hint">×</button>`;
+    const stateDone={translate:false,card:false,voice:false};
+    const markDone=(key)=>{
+      if(stateDone[key])return;
+      stateDone[key]=true;
+      const btn=bar.querySelector(`[data-l1-step="${key}"]`);
+      if(btn){btn.classList.add('is-done');const n=btn.querySelector('.evo-l1-step-num');if(n)n.textContent='✓';}
+      if(stateDone.translate&&stateDone.card&&stateDone.voice){
+        const titleEl=bar.querySelector('[data-l1-title]');
+        if(titleEl)titleEl.textContent=copy.done;
+      }
+    };
+    bar.querySelector('.evo-l1-close').onclick=()=>{
+      bar.remove();
+      try{sessionStorage.setItem('evo_l1_guide_closed','1');}catch{}
+    };
+    bar.querySelector('[data-l1-step="voice"]').onclick=()=>{
+      markDone('voice');
+      const doc=frame.contentDocument;
+      const langVal=doc?.querySelector('#language-select')?.value||pickLanguage();
+      if(window.__evoLessonVoice?.open){
+        window.__evoLessonVoice.open('Practice saying one short English phrase from Lesson 1.',{language:langVal});
+      }else{
+        const qAi=doc?.querySelector('.question-ai');
+        if(qAi)qAi.click();
+        else document.getElementById('ee-fab')?.click();
+      }
+    };
+    bar.querySelector('[data-l1-step="translate"]').onclick=()=>{markDone('translate');};
+    bar.querySelector('[data-l1-step="card"]').onclick=()=>{markDone('card');};
+    const onParentClick=(ev)=>{
+      if(ev.target?.closest?.('#ee-fab, #evo-lesson-voice .ee-v-main'))markDone('voice');
+      const txt=String(ev.target?.textContent||'');
+      if(/save to card|сохранить в карточ|պահել քարտ/i.test(txt))markDone('card');
+    };
+    document.addEventListener('click',onParentClick,true);
+    frame.addEventListener('load',()=>{
+      const doc=frame.contentDocument;
+      if(!doc)return;
+      doc.addEventListener('mouseup',()=>{
+        const sel=String(doc.getSelection?.()||'').trim();
+        if(sel.length>=2&&/[A-Za-z]/.test(sel))markDone('translate');
+      });
+      doc.addEventListener('touchend',()=>{
+        setTimeout(()=>{
+          const sel=String(doc.getSelection?.()||'').trim();
+          if(sel.length>=2&&/[A-Za-z]/.test(sel))markDone('translate');
+        },120);
+      });
+      doc.addEventListener('click',(ev)=>{
+        if(ev.target?.closest?.('.question-ai'))markDone('voice');
+        const txt=String(ev.target?.textContent||'');
+        if(/save to card|saved card|сохранить|պահել/i.test(txt))markDone('card');
+      },true);
+      frame.contentWindow?.addEventListener('pagehide',()=>document.removeEventListener('click',onParentClick,true),{once:true});
+    },{once:true});
+    root.prepend(bar);
   }
   async function client(){
     for(let i=0;i<80;i++){
@@ -105,7 +250,7 @@
   }
   function errors(error){
     return ({account_not_ready:'Confirm your email and complete your account setup, then try again.',
-      trial_not_eligible:'The 24-hour trial is available once for eligible new learners after a C1 result.',
+      trial_not_eligible:'The 3-day free trial is available once for eligible new learners after a C1 result.',
       placement_incomplete:'Please complete the placement check to continue.',
       text_limit_reached:'You have used all the included replies.',
       request_pending:'The tutor is still preparing your reply.',
@@ -420,6 +565,7 @@
       },{once:true});
       root.classList.add('evo-launch--paid-course');
       root.replaceChildren(frame);
+      if(!paid)mountLesson1Guide(frame);
       document.body.append(root);
     }
     if(state.paid){await lesson(true);return;}
@@ -461,7 +607,7 @@
     const product='self-study';
     const {c,signedIn}=await account();
     if(!signedIn){
-      root.innerHTML=`<section class="evo-hero"><h1>Self-study</h1><p>Create a free account to start your 1-day free trial of the independent learning library.</p><div class="evo-course-actions">${link(signIn(route(product)),'Start 1-day free trial')} ${link(placementPath,'Find your level','secondary')}</div></section>`;
+      root.innerHTML=`<section class="evo-hero"><h1>Self-study</h1><p>Create a free account to start your 3-day free trial of the independent learning library (15 AI replies &amp; 5 min AI voice).</p><div class="evo-course-actions">${link(signIn(route(product)),'Start 3-day free trial')} ${link(placementPath,'Find your level','secondary')}</div></section>`;
       return;
     }
     await api(c,product,'onboard');await savedPlacement(c,product);
@@ -474,7 +620,7 @@
         expiryTimer=setTimeout(()=>refresh().catch(showError),Math.max(0,remaining)+250);
       }
       const buttons=[];
-      if(state.can_activate)buttons.push(button('activate','Start 24-hour access'));
+      if(state.can_activate)buttons.push(button('activate','Start 3-day free access'));
       if(state.trial_active||state.paid)buttons.push(link(materialsPath,'Open C1 materials'));
       if(state.trial_active&&state.text_remaining>0)buttons.push(button('text',`Ask AI · ${state.text_remaining} replies left`,'secondary'));
       if(state.voice_enabled&&state.voice_remaining>0)buttons.push(button('voice',`Practise speaking · ${Math.ceil(state.voice_remaining/60)} min left`,'secondary'));
@@ -484,7 +630,7 @@
       const libraryNotice=param.get('reason')==='library_locked'&&!state.paid&&!state.trial_active
         ?'<p>The materials library requires separate Self-study access. Your purchased courses are available in your personal account.</p>':'';
       root.innerHTML=`<section class="evo-hero"><h1>Self-study</h1>${libraryNotice}
-        <p>${state.paid||state.trial_active?`Access until ${escape(date)}`:state.trial_activated?'Your 1-day free trial has ended. Your progress is saved.':state.can_activate?'24 hours of free access to the Self-study library.':'Independent English practice'}</p>
+        <p>${state.paid||state.trial_active?`Access until ${escape(date)}`:state.trial_activated?'Your 3-day free trial has ended. Your progress is saved.':state.can_activate?'3 days of free access to the Self-study library (15 AI replies & 5 min AI voice).':'Independent English practice'}</p>
         <div class="evo-course-actions">${buttons.join(' ')}</div></section>`;
     }
     action(async a=>{
@@ -506,9 +652,20 @@
     root.setAttribute('data-evo-fx-checkout','1');
     const quote=await courseQuote(product);
     root.innerHTML=`<h1>${escape(item(product))}</h1>${priceDetails(product,quote)}
-      <div class="evo-checkout-actions">${status('Checking availability…')}</div>
+      <div class="evo-checkout-actions">${status('Checking availability…')}</div>${checkoutTrustHtml()}
       <p>${link('/contact-and-merchant-information','Support','text')} · ${link('/refund-cancellation-and-service-delivery','Refund and cancellation','text')}</p>`;
     window.EvoFxPricing?.apply();
+    document.addEventListener('click',ev=>{
+      const btn=ev.target?.closest?.('[data-evp-lang]');
+      if(!btn)return;
+      setTimeout(()=>{
+        const lang=btn.getAttribute('data-evp-lang')||'en';
+        const gEl=root.querySelector('[data-evo-guarantee] span:last-child');
+        if(gEl)gEl.textContent=({ru:'Не подошёл уровень? Бесплатно переключим на соседний в течение 3 дней после оплаты.',hy:'Մակարդակը չհամապատասխանե՞ց։ Վճարումից հետո 3 օրվա ընթացքում անվճար կփոխենք հարևան մակարդակի։',en:'Wrong level? We will switch you to an adjacent level for free within 3 days of payment.'})[lang]||'Wrong level? We will switch you to an adjacent level for free within 3 days of payment.';
+        const tBox=root.querySelector('[data-evo-trust]');
+        if(tBox)tBox.outerHTML=checkoutTrustHtml();
+      },30);
+    });
     const actions=root.querySelector('.evo-checkout-actions');
     const {c,signedIn}=await account();
     if(!signedIn){actions.innerHTML=link(signIn(location.pathname+location.search),'Log in to continue');return;}

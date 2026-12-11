@@ -20,8 +20,28 @@
 .evo-launch .evo-price-details p{margin:4px 0}
 .evo-launch iframe.course-frame{margin-block-start:18px}.evo-launch .launch-tutor{border:1px solid #cbdaf1;border-radius:14px;width:min(600px,90vw);max-height:85dvh;overflow:auto;padding:18px}
 html:has(.evo-launch--paid-course),body:has(.evo-launch--paid-course){height:100%;overflow:hidden}
-.evo-launch.evo-launch--paid-course{position:fixed;inset:0;z-index:9000;max-width:none;margin:0;padding:0;background:var(--evo-paper)}
-.evo-launch.evo-launch--paid-course iframe.course-frame{width:100%;height:100%;min-height:0;margin:0;border-radius:0}
+.evo-launch.evo-launch--paid-course{position:fixed;inset:0;z-index:9000;max-width:none;margin:0;padding:0;background:var(--evo-paper);display:flex;flex-direction:column}
+.evo-launch.evo-launch--paid-course iframe.course-frame{width:100%;flex:1 1 auto;height:auto;min-height:0;margin:0;border-radius:0}
+.evo-l1-guide{flex:0 0 auto;background:linear-gradient(90deg,#0f1c3f 0%,#1a3478 100%);color:#f8fbff;padding:10px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;border-bottom:1px solid rgba(255,255,255,.14);font:600 13.5px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.evo-l1-guide-title{display:flex;align-items:center;gap:7px;font-weight:800;white-space:nowrap}
+.evo-l1-steps{display:flex;flex-wrap:wrap;align-items:center;gap:7px;flex:1 1 auto}
+.evo-l1-step{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);color:#fff;font:650 12.5px/1.25 inherit;cursor:pointer;transition:.15s ease}
+.evo-l1-step:hover{background:rgba(255,255,255,.22)}
+.evo-l1-step.is-done{background:rgba(16,185,129,.22);border-color:rgba(52,211,153,.65);color:#d1fae5}
+.evo-l1-step-num{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:999px;background:rgba(255,255,255,.22);font-size:11px;font-weight:800;flex:0 0 auto}
+.evo-l1-step.is-done .evo-l1-step-num{background:#10b981;color:#052e16}
+.evo-l1-close{border:0;background:rgba(255,255,255,.12);color:#e2e8f0;width:28px;height:28px;border-radius:8px;cursor:pointer;font-size:16px;line-height:1;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
+.evo-l1-close:hover{background:rgba(255,255,255,.25);color:#fff}
+.evo-level-guarantee{display:inline-flex;align-items:flex-start;gap:8px;margin:10px 0 4px;padding:10px 14px;border-radius:12px;background:#eef6ff;border:1px solid #bfdbfe;color:#153478;font-size:14px;font-weight:700;line-height:1.4;max-width:580px}
+.evo-trust-box{margin:16px 0 12px;padding:16px;border-radius:14px;background:#ffffff;border:1px solid #d5e2f5;box-shadow:0 6px 20px rgba(15,28,63,.05);max-width:640px}
+.evo-trust-grid{display:grid;gap:9px}
+.evo-trust-item{display:flex;align-items:flex-start;gap:9px;font-size:14px;line-height:1.45;color:#1e293b}
+.evo-trust-item strong{color:#0f1c3f}
+.evo-trust-ico{flex:0 0 auto;width:22px;height:22px;border-radius:999px;background:#e8f5ee;color:#087443;display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;margin-top:1px}
+.evo-pay-brands{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid #e6edf7}
+.evo-pay-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid #dce5f2;border-radius:8px;background:#f8fbff;font-size:12.5px;font-weight:800;color:#172033;letter-spacing:.01em}
+.evo-pay-chip svg{height:15px;width:auto;display:block}
+@media(max-width:640px){.evo-l1-guide{padding:8px 10px}.evo-l1-guide-title{font-size:12.5px}.evo-l1-step{font-size:12px;padding:4px 9px}}
 body:has(.evo-launch--first-lesson[data-contextual-voice]) #ee-fab{display:none}
 .evo-launch textarea{display:block;width:100%;min-height:80px;margin:8px 0;font:inherit}.evo-launch .evo-course-actions{display:flex;flex-wrap:wrap;gap:8px}.evo-launch .launch-reply{white-space:pre-wrap}
 .ms-cp .evo-account-courses[hidden]{display:none}
