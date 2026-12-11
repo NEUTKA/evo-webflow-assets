@@ -58,11 +58,18 @@
   };
   const buildAsset=(name,format='text')=>fetch(new URL(name,base),{credentials:'omit'}).then(r=>{if(!r.ok)throw Error('asset_unavailable');return r[format]();});
   const courseQuote=product=>product==='self-study'?null:buildAsset('course-price.json','json').catch(()=>null);
+  function loadFxScript(){
+    if(window.EvoFxPricing||document.querySelector('script[data-evo-fx-pricing]'))return;
+    const s=document.createElement('script');
+    s.src=new URL('fx-pricing.js',base).href;
+    s.dataset.evoFxPricing='1';
+    document.head.append(s);
+  }
   function priceDetails(product,quote){
-    if(!quote||product==='self-study')return `<p>${priceCopy(product)}</p>`;
-    const usd=Math.round(quote.amd/quote.amdPerUsd);
-    return `<div class="evo-price-details"><strong class="evo-price-usd">≈ $${usd} USD</strong>
-      <p><strong>${money(product)}</strong> charged once</p><p>90 days of access · 120 minutes of AI speaking practice</p></div>`;
+    const amd=products[product][1];
+    const usd=Math.round(amd/(quote?.amdPerUsd||360));
+    return `<div class="evo-price-details" data-evo-fx-amd="${amd}"><strong class="evo-price-usd" data-evo-fx-primary>≈ ${usd} USD</strong>
+      <p data-evo-fx-sub><strong>${money(product)}</strong> charged once</p><p>90 days of access · 120 minutes of AI speaking practice</p></div>`;
   }
   async function client(){
     for(let i=0;i<80;i++){
@@ -331,16 +338,16 @@
       await savedPlacement(c,product);
       state=await api(c,product,'state');
     }
-    const [catalog,quote]=state.paid?[]:await Promise.all([buildAsset('catalog.json','json'),courseQuote(product)]);
+    const catalog=state.paid?null:await buildAsset('catalog.json','json');
     if(!state.paid){
       root.innerHTML=`<section class="evo-hero"><p class="evo-eyebrow">English course</p><h1>${item(product)}</h1>
-        <p>${escape(products[product][2])}</p>${priceDetails(product,quote)}<div class="evo-course-actions"></div></section>
+        <p>${escape(products[product][2])}</p><div class="evo-course-actions"></div></section>
         <details><summary>See the course outline</summary><ol>${catalog[product].topics.map(title=>`<li>${escape(title)}</li>`).join('')}</ol></details>`;
     }
     const actions=root.querySelector('.evo-course-actions');
     if(!signedIn){actions.innerHTML=link(signIn(firstLesson(product)),'Try Lesson 1 free');return;}
     function paint(){
-      actions.innerHTML=state.first_complete?link(pricing(product),'Buy course')+' '+button('first','Review Lesson 1','secondary'):
+      actions.innerHTML=state.first_complete?link(pricing(product),'Buy this course')+' '+button('first','Review Lesson 1','secondary'):
         button('first','Try Lesson 1 free');
     }
     const frame=document.createElement('iframe');
@@ -398,7 +405,9 @@
           doc.defaultView.openAssistant=(text,options)=>window.__evoLessonVoice?.open(text,options);
           const outline=doc.querySelector('.trial-course-outline');
           if(outline){
-            outline.append(Object.assign(doc.createElement('a'),{href:pricing(product),target:'_parent',textContent:'Buy this course'}));
+            if(state.first_complete){
+              outline.append(Object.assign(doc.createElement('a'),{href:pricing(product),target:'_parent',textContent:'Buy this course'}));
+            }
             doc.addEventListener('click',event=>{
               if(!event.target.closest?.('[data-action="map"]'))return;
               event.preventDefault();
@@ -421,6 +430,13 @@
       if(d.type==='evo-first-lesson-complete'&&d.level===products[product][0].split(' ')[0]){
         try{
           state=await api(c,product,'first',{complete:true});
+          if(state.first_complete&&!root.querySelector('.evo-post-lesson-cta')){
+            const bar=document.createElement('div');
+            bar.className='evo-post-lesson-cta';
+            bar.style.cssText='position:sticky;bottom:0;z-index:50;background:#0f1c3f;color:#fff;padding:14px 20px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:14px;box-shadow:0 -8px 28px rgba(15,28,63,.22)';
+            bar.innerHTML=`<strong>Lesson 1 complete! Ready to unlock the full ${escape(item(product))} course?</strong> ${link(pricing(product),'Buy this course')}`;
+            root.append(bar);
+          }
         }catch(error){showError(error);}
       }
     });
@@ -445,7 +461,7 @@
     const product='self-study';
     const {c,signedIn}=await account();
     if(!signedIn){
-      root.innerHTML=`<h1>Self-study</h1><p>${priceCopy(product)}</p>${link(placementPath,'Find your level')} ${link(signIn(route(product)),'Create an account','secondary')}`;
+      root.innerHTML=`<section class="evo-hero"><h1>Self-study</h1><p>Create a free account to start your 1-day free trial of the independent learning library.</p><div class="evo-course-actions">${link(signIn(route(product)),'Start 1-day free trial')} ${link(placementPath,'Find your level','secondary')}</div></section>`;
       return;
     }
     await api(c,product,'onboard');await savedPlacement(c,product);
@@ -462,14 +478,14 @@
       if(state.trial_active||state.paid)buttons.push(link(materialsPath,'Open C1 materials'));
       if(state.trial_active&&state.text_remaining>0)buttons.push(button('text',`Ask AI · ${state.text_remaining} replies left`,'secondary'));
       if(state.voice_enabled&&state.voice_remaining>0)buttons.push(button('voice',`Practise speaking · ${Math.ceil(state.voice_remaining/60)} min left`,'secondary'));
-      if(state.sales_enabled&&!state.paid)buttons.push(link(`${checkoutPath}?evo_product=self-study`,'Buy 90-day access','secondary'));
+      if(state.sales_enabled&&!state.paid&&!state.trial_active&&!state.can_activate)buttons.push(link(`${checkoutPath}?evo_product=self-study`,'Buy Self-study'));
       if(!buttons.length)buttons.push(link(placementPath,'Find your level'));
       const date=state.ends_at?new Date(state.ends_at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):null;
       const libraryNotice=param.get('reason')==='library_locked'&&!state.paid&&!state.trial_active
         ?'<p>The materials library requires separate Self-study access. Your purchased courses are available in your personal account.</p>':'';
       root.innerHTML=`<section class="evo-hero"><h1>Self-study</h1>${libraryNotice}
-        <p>${state.paid||state.trial_active?`Access until ${escape(date)}`:state.trial_activated?'Your trial has ended. Your progress is saved.':state.can_activate?'24 hours of free access to materials.':'Independent English practice'}</p>
-        <p>${priceCopy(product)}</p><div class="evo-course-actions">${buttons.join(' ')}</div></section>`;
+        <p>${state.paid||state.trial_active?`Access until ${escape(date)}`:state.trial_activated?'Your 1-day free trial has ended. Your progress is saved.':state.can_activate?'24 hours of free access to the Self-study library.':'Independent English practice'}</p>
+        <div class="evo-course-actions">${buttons.join(' ')}</div></section>`;
     }
     action(async a=>{
       if(a==='activate'){await api(c,product,'activate');await refresh();}
@@ -480,12 +496,14 @@
   }
 
   async function checkout(){
+    loadFxScript();
     const requested=param.get('evo_product');
     const paymentId=param.get('payment_id');
     const previous=read(paymentKey,sessionStorage);
     if(!requested&&(!paymentId||previous?.id!==paymentId))return;
     const product=requested||previous?.product;
     if(!Object.hasOwn(products,product))throw Error('invalid_product');
+    root.setAttribute('data-evo-fx-checkout','1');
     const quote=await courseQuote(product);
     root.innerHTML=`<h1>${escape(item(product))}</h1>${priceDetails(product,quote)}
       <div class="evo-checkout-actions">${status('Checking availability…')}</div>
@@ -524,6 +542,7 @@
     actions.innerHTML=state.sales_enabled
       ?button('fastbank','Pay with ArCa, Visa or Mastercard')+' '+button('vtb','Pay with MIR','secondary')
       :status('Checkout will be available when this offer opens.');
+    window.EvoFxPricing?.apply();
     action(async a=>{
       if(a==='verify'){await verify();return;}
       try{await create(a);}catch(error){

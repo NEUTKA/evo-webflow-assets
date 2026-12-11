@@ -12,7 +12,7 @@
     .wrap{max-width:1120px;margin:auto;padding:18px clamp(12px,3.5vw,30px) 28px}
     header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-block-end:15px}
     .brand{display:flex;align-items:center;gap:8px;font-weight:800;font-size:21px;letter-spacing:-.04em}
-    .brand span{display:grid;place-items:center;width:33px;height:33px;border-radius:8px;background:var(--accent);color:white;letter-spacing:0}
+    .brand img.brand-logo{width:36px;height:36px;object-fit:contain;display:block;flex:none}
     .progress-text,.caption{font-size:.84rem;color:var(--muted)}
     .screen{background:var(--surface);padding:clamp(16px,5vw,34px);border:1px solid var(--line);border-radius:18px;box-shadow:0 12px 30px #31487c0d}
     h1,h2,p{margin:0}
@@ -85,7 +85,7 @@
 </head>
 <body>
   <div class="wrap">
-    <header><div class="brand" lang="en" dir="ltr"><span aria-hidden="true">E</span>Evo-English</div></header>
+    <header><div class="brand" lang="en" dir="ltr"><img class="brand-logo" src="evo-logo-mark.webp" alt="" width="36" height="36">Evo-English</div></header>
     <main id="app" class="screen"><noscript>Please open this file in a browser with JavaScript enabled.</noscript></main>
   </div>
   
@@ -215,15 +215,12 @@ globalThis.PILOT_DATA = {"core":[{"id":"U01","band":0,"kind":"grammar","source":
     }
     return {
       offer(course){
-        const [buy,charge]=copy[getLanguage()]||copy.en;
         return `<section class="offer-preview"><h2>${escape(t().courseOffer)}</h2>
         <p><strong lang="en" dir="ltr">${escape(courseNames[getLevel()])}</strong></p>
-        <bdi class="offer-usd">≈ $${usd} USD</bdi>
-        <p class="offer-amd"><bdi>${amd} AMD</bdi> · ${escape(charge)}</p><p class="caption">${escape(t().terms)}</p>
         <p class="trial-title" lang="en" dir="ltr">Lesson 1 · ${escape(course.title)}</p>
-        <div class="buttons">${button('practice',t().free,'class="primary"')}${button('buy-course',buy)}</div>${program(course)}</section>`;},
+        <div class="buttons">${button('practice',t().free,'class="primary"')}</div>${program(course)}</section>`;},
       selfStudyOffer(){return canSelfStudy()?`<section class="offer-preview"><h2>Self-study</h2><p>${escape(t().dayTrial)}</p>
-        <p class="caption">${escape(t().terms)}</p><div class="buttons">${button('open-self-study',t().activateDay,'class="primary"')}</div></section>`:'';},
+        <div class="buttons">${button('open-self-study',t().activateDay,'class="primary"')}</div></section>`:'';},
       open:()=>select(product[getLevel()],'lesson'),
       buy:()=>select(product[getLevel()],'buy'),
       openSelfStudy:()=>{if(canSelfStudy())select('self-study','self-study');},
