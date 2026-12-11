@@ -41,7 +41,11 @@ html:has(.evo-launch--paid-course),body:has(.evo-launch--paid-course){height:100
 .evo-pay-brands{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid #e6edf7}
 .evo-pay-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid #dce5f2;border-radius:8px;background:#f8fbff;font-size:12.5px;font-weight:800;color:#172033;letter-spacing:.01em}
 .evo-pay-chip svg{height:15px;width:auto;display:block}
-@media(max-width:640px){.evo-l1-guide{padding:8px 10px}.evo-l1-guide-title{font-size:12.5px}.evo-l1-step{font-size:12px;padding:4px 9px}}
+#translate-popup.evo-course-tr-popup{position:fixed;right:20px;bottom:20px;z-index:99999;background:#fff;border:1px solid #cbd5e1;border-radius:14px;padding:13px 16px;width:min(380px,calc(100vw - 24px));font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#0f172a;box-shadow:0 16px 40px rgba(15,28,63,.22);user-select:none}
+#translate-popup.evo-course-tr-popup .ee-btn{border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;border-radius:9px;padding:6px 11px;font:650 13px/1.25 inherit;cursor:pointer;transition:.14s ease}
+#translate-popup.evo-course-tr-popup .ee-btn:hover{background:#eef4ff;border-color:#2446c4;color:#2446c4}
+#translate-popup.evo-course-tr-popup .ee-btn:disabled{opacity:.6;cursor:wait}
+@media(max-width:640px){.evo-l1-guide{padding:8px 10px}.evo-l1-guide-title{font-size:12.5px}.evo-l1-step{font-size:12px;padding:4px 9px}#translate-popup.evo-course-tr-popup{right:12px;bottom:14px}}
 body:has(.evo-launch--first-lesson[data-contextual-voice]) #ee-fab{display:none}
 .evo-launch textarea{display:block;width:100%;min-height:80px;margin:8px 0;font:inherit}.evo-launch .evo-course-actions{display:flex;flex-wrap:wrap;gap:8px}.evo-launch .launch-reply{white-space:pre-wrap}
 .ms-cp .evo-account-courses[hidden]{display:none}

@@ -170,6 +170,7 @@
         if(titleEl)titleEl.textContent=copy.done;
       }
     };
+    root.__evoMarkL1Step=markDone;
     bar.querySelector('.evo-l1-close').onclick=()=>{
       bar.remove();
       try{sessionStorage.setItem('evo_l1_guide_closed','1');}catch{}
@@ -215,6 +216,192 @@
       frame.contentWindow?.addEventListener('pagehide',()=>document.removeEventListener('click',onParentClick,true),{once:true});
     },{once:true});
     root.prepend(bar);
+  }
+  function installCourseTranslator(sb,frame,user){
+    const LANG_KEY='tr.targetLang.v2';
+    const LANGS_CACHE_KEY='tr.langs.cache.v1';
+    const LANGS_TTL_MS=24*3600*1000;
+    const FALLBACK_LANGS=[
+      {language:'ru',name:'Russian'},{language:'hy',name:'Armenian'},{language:'en',name:'English'},
+      {language:'es',name:'Spanish'},{language:'pt',name:'Portuguese'},{language:'de',name:'German'},
+      {language:'fr',name:'French'},{language:'it',name:'Italian'},{language:'tr',name:'Turkish'},
+      {language:'ar',name:'Arabic'},{language:'uk',name:'Ukrainian'},{language:'pl',name:'Polish'},
+      {language:'zh-CN',name:'Chinese (Simplified)'},{language:'ja',name:'Japanese'},{language:'ko',name:'Korean'},
+      {language:'hi',name:'Hindi'},{language:'vi',name:'Vietnamese'},{language:'id',name:'Indonesian'},
+      {language:'kk',name:'Kazakh'},{language:'uz',name:'Uzbek'}
+    ];
+    let allLangs=FALLBACK_LANGS;
+    try{
+      const raw=JSON.parse(localStorage.getItem(LANGS_CACHE_KEY)||'null');
+      if(raw&&raw.at&&Array.isArray(raw.languages)&&(Date.now()-raw.at)<=LANGS_TTL_MS&&raw.languages.length>10){
+        allLangs=raw.languages;
+      }
+    }catch{}
+    const getLang=()=>{
+      try{
+        const saved=localStorage.getItem(LANG_KEY);
+        if(/^[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,2}$/i.test(saved||'')&&!/^(?:und|zxx)$/i.test(saved))return saved;
+      }catch{}
+      const lessonLang=pickLanguage();
+      if(lessonLang&&lessonLang!=='en')return lessonLang==='zh-Hans'?'zh-CN':lessonLang;
+      const nav=String(navigator.language||'ru').split('-')[0].toLowerCase();
+      return /^[a-z]{2,3}$/.test(nav)?nav:'ru';
+    };
+    const setLang=code=>{try{localStorage.setItem(LANG_KEY,code);}catch{}};
+    const langName=code=>{
+      const lc=String(code||'').toLowerCase();
+      const hit=allLangs.find(l=>String(l.language).toLowerCase()===lc);
+      return hit?.name||code;
+    };
+    const langOpts=cur=>{
+      const lc=String(cur||'').toLowerCase();
+      const sorted=allLangs.slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));
+      const has=sorted.some(l=>String(l.language).toLowerCase()===lc);
+      return (has?'':`<option value="${attr(cur)}" selected>${escape(cur)}</option>`)+
+        sorted.map(l=>`<option value="${attr(l.language)}"${String(l.language).toLowerCase()===lc?' selected':''}>${escape(l.name||l.language)}</option>`).join('');
+    };
+    let reqId=0,debounceT=null,selText='',selTranslation='',langsLoaded=allLangs.length>50;
+    const removePop=()=>document.getElementById('translate-popup')?.remove();
+    const speakWord=word=>{
+      if(window.ttsEn?.speak){window.ttsEn.speak(word);return;}
+      try{
+        window.speechSynthesis?.cancel();
+        const u=new SpeechSynthesisUtterance(word);
+        u.lang='en-US';
+        window.speechSynthesis?.speak(u);
+      }catch{}
+    };
+    async function loadLangs(){
+      if(langsLoaded||!sb?.functions?.invoke)return;
+      langsLoaded=true;
+      try{
+        const {data,error}=await sb.functions.invoke('languages',{body:null});
+        if(!error&&Array.isArray(data?.languages)&&data.languages.length>50){
+          allLangs=data.languages;
+          try{localStorage.setItem(LANGS_CACHE_KEY,JSON.stringify({at:Date.now(),languages:allLangs}));}catch{}
+          const sel=document.querySelector('#translate-popup #evo-tr-lang');
+          if(sel){const c=getLang();sel.innerHTML=langOpts(c);sel.value=c;}
+        }
+      }catch{}
+    }
+    async function translateWord(word){
+      const id=++reqId;
+      const target=getLang();
+      try{
+        const {data,error}=await sb.functions.invoke('translate',{body:{q:word,target}});
+        if(id!==reqId)return;
+        const box=document.querySelector('#translate-popup #evo-tr-res');
+        if(error){if(box)box.textContent='Could not translate right now. Try again.';return;}
+        selTranslation=data?.translation||'';
+        if(box)box.innerHTML=`<strong>Translation (${escape(langName(target))}):</strong> ${escape(selTranslation)}`;
+      }catch(e){
+        if(id!==reqId)return;
+        const box=document.querySelector('#translate-popup #evo-tr-res');
+        if(box)box.textContent='Error: '+(e?.message||e);
+      }
+    }
+    async function getActiveModuleId(uid){
+      const key=`cards.activeModuleId:${uid}:personal`;
+      let mid=null;
+      try{mid=localStorage.getItem(key);}catch{}
+      if(mid){
+        const {data}=await sb.from('modules').select('id').eq('user_id',uid).eq('id',mid).maybeSingle();
+        if(data?.id)return data.id;
+      }
+      const {data}=await sb.from('modules').select('id').eq('user_id',uid).order('created_at',{ascending:true}).limit(1);
+      mid=data?.[0]?.id;
+      if(!mid){
+        const {data:created,error}=await sb.from('modules').insert({user_id:uid,name:'My Words'}).select('id').single();
+        if(error)throw error;
+        mid=created.id;
+      }
+      try{localStorage.setItem(key,mid);}catch{}
+      return mid;
+    }
+    async function saveWordToCards(btn){
+      btn.disabled=true;btn.textContent='Saving…';
+      try{
+        const uid=user?.id||(await sb.auth.getUser()).data?.user?.id;
+        if(!uid){location.assign(signIn(location.pathname+location.search));return;}
+        const word=selText.trim();
+        const translation=(selTranslation||'').trim();
+        if(!word)return;
+        if(window.EvoCardsBridge?.hasProvider?.()){
+          await window.EvoCardsBridge.saveWord({user:{id:uid},word,translation,source:'course-translator-popup'});
+        }else{
+          const module_id=await getActiveModuleId(uid);
+          const {error}=await sb.from('cards').upsert({user_id:uid,module_id,word,translation},{onConflict:'user_id,module_id,word_norm'});
+          if(error)throw error;
+        }
+        btn.textContent='Saved ✓';
+        root.__evoMarkL1Step?.('card');
+        setTimeout(removePop,850);
+      }catch(e){
+        btn.disabled=false;btn.textContent='⭐ Save to cards';
+        alert(e?.message||'Could not save this word to your cards.');
+      }
+    }
+    function showPop(word){
+      removePop();
+      const cur=getLang();
+      const el=document.createElement('div');
+      el.id='translate-popup';
+      el.className='evo-course-tr-popup';
+      el.innerHTML=`
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <div style="min-width:0;overflow-wrap:anywhere"><strong>Word:</strong> <span>${escape(word)}</span></div>
+          <button type="button" id="evo-tr-say" class="ee-btn" title="Speak">🔊</button>
+        </div>
+        <div style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span style="color:#64748b;font-size:12px">Translate to:</span>
+          <select id="evo-tr-lang" class="ee-btn" style="padding:5px 9px;background:#fff;max-width:230px">${langOpts(cur)}</select>
+        </div>
+        <div id="evo-tr-res" style="margin-top:8px"><em>Translating to ${escape(langName(cur))}…</em></div>
+        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" id="evo-tr-save" class="ee-btn">⭐ Save to cards</button>
+          <button type="button" id="evo-tr-ask" class="ee-btn">🤖 Ask AI</button>
+          <button type="button" id="evo-tr-close" class="ee-btn">Close</button>
+        </div>`;
+      document.body.appendChild(el);
+      root.__evoMarkL1Step?.('translate');
+      el.querySelector('#evo-tr-say').onclick=()=>speakWord(word);
+      el.querySelector('#evo-tr-close').onclick=removePop;
+      el.querySelector('#evo-tr-save').onclick=ev=>saveWordToCards(ev.currentTarget);
+      el.querySelector('#evo-tr-ask').onclick=()=>{
+        const helpLang=el.querySelector('#evo-tr-lang')?.value||getLang();
+        removePop();
+        root.__evoMarkL1Step?.('voice');
+        if(window.__evoLessonVoice?.open)window.__evoLessonVoice.open(selText||word,{language:helpLang});
+        else window.openAssistant?.(selText||word,{language:helpLang});
+      };
+      el.querySelector('#evo-tr-lang').addEventListener('change',ev=>{
+        const code=String(ev.target.value||'').trim();
+        if(!code)return;
+        setLang(code);
+        const box=el.querySelector('#evo-tr-res');
+        if(box)box.innerHTML=`<em>Translating to ${escape(langName(code))}…</em>`;
+        translateWord(selText||word);
+      });
+      loadLangs();
+    }
+    const handleIframeSel=(doc,ev)=>{
+      const t=ev?.target;
+      if(t?.closest?.('input,textarea,select,button,.course-card-flow'))return;
+      const txt=String(doc.getSelection?.()||'').trim();
+      if(!txt||txt.length>240){
+        if(!txt)removePop();
+        return;
+      }
+      selText=txt;selTranslation='';
+      showPop(txt);
+      clearTimeout(debounceT);
+      debounceT=setTimeout(()=>translateWord(txt),140);
+    };
+    const doc=frame.contentDocument;
+    if(!doc)return;
+    doc.addEventListener('mouseup',ev=>handleIframeSel(doc,ev),true);
+    doc.addEventListener('touchend',ev=>setTimeout(()=>handleIframeSel(doc,ev),120),true);
+    frame.contentWindow?.addEventListener('pagehide',removePop,{once:true});
   }
   async function client(){
     for(let i=0;i<80;i++){
@@ -511,7 +698,10 @@
       const html=await inflate(data.document);
       nonce=nonces();
       const scoped=html.replace(/(\.functions\.invoke\(['"]assistant_rest['"],\s*\{)\s*body\s*\}/g,
-        (_match,start)=>start+`body:{...body,evo_launch_product:${JSON.stringify(product)}${paid?'':',evo_first_lesson:true'}}}`);
+        (_match,start)=>start+`body:{...body,evo_launch_product:${JSON.stringify(product)}${paid?'':',evo_first_lesson:true'}}}`)
+        .replaceAll('identity:()=>null',`identity:()=>${JSON.stringify(user.id)}`)
+        .replaceAll('esc(login.href)',"esc(login?.href||'/login')")
+        .replaceAll("login.getAttribute('aria-label')||'Log in'","(login?.getAttribute('aria-label')||'Log in')");
       frame.srcdoc=scoped.replaceAll('https://evoenglish.webflow.io/',location.origin+'/')
         .replaceAll('__EVO_GUIDE_VIDEO__',new URL('course-walkthrough.mp4',base).href)
         .replaceAll('__EVO_FIRST_LESSON_CREDIT__',String(Boolean(state.first_complete)))
@@ -546,6 +736,7 @@
         enhanceTask();
         const observer=new MutationObserver(enhanceTask);
         observer.observe(main,{childList:true,subtree:true});
+        installCourseTranslator(c,frame,user);
         if(!paid){
           doc.defaultView.openAssistant=(text,options)=>window.__evoLessonVoice?.open(text,options);
           const outline=doc.querySelector('.trial-course-outline');
