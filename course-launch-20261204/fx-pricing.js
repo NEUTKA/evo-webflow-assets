@@ -251,11 +251,16 @@
       }
     });
 
-    // 4) Switcher placement
+    // 4) Switcher placement (strictly one bar on /pricing)
     const checkoutRoot = document.querySelector('.evo-launch[data-evo-fx-checkout]');
     const pricingWrap = document.querySelector('.evp[data-evo-page="pricing"] .evp__wrap');
-    if (checkoutRoot) renderSwitcher(checkoutRoot);
-    if (pricingWrap) renderSwitcher(pricingWrap);
+    if (checkoutRoot) {
+      renderSwitcher(checkoutRoot);
+      const dup = pricingWrap && pricingWrap.querySelector(':scope > .evo-fx-bar');
+      if (dup) dup.remove();
+    } else if (pricingWrap) {
+      renderSwitcher(pricingWrap);
+    }
   }
 
   function setCurrency(code) {

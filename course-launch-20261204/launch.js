@@ -66,9 +66,9 @@
     document.head.append(s);
   }
   function priceDetails(product,quote){
-    const amd=products[product][1];
+    const amd=product==='self-study'?10900:(quote?.amd||10000);
     const usd=Math.round(amd/(quote?.amdPerUsd||360));
-    return `<div class="evo-price-details" data-evo-fx-amd="${amd}"><strong class="evo-price-usd" data-evo-fx-primary>≈ ${usd} USD</strong>
+    return `<div class="evo-price-details" data-evo-fx-amd="${amd}"><strong class="evo-price-usd" data-evo-fx-primary>≈ $${usd} USD</strong>
       <p data-evo-fx-sub><strong>${money(product)}</strong> charged once</p><p>90 days of access · 120 minutes of AI speaking practice</p></div>`;
   }
   async function client(){
@@ -508,6 +508,7 @@
     root.innerHTML=`<h1>${escape(item(product))}</h1>${priceDetails(product,quote)}
       <div class="evo-checkout-actions">${status('Checking availability…')}</div>
       <p>${link('/contact-and-merchant-information','Support','text')} · ${link('/refund-cancellation-and-service-delivery','Refund and cancellation','text')}</p>`;
+    window.EvoFxPricing?.apply();
     const actions=root.querySelector('.evo-checkout-actions');
     const {c,signedIn}=await account();
     if(!signedIn){actions.innerHTML=link(signIn(location.pathname+location.search),'Log in to continue');return;}
