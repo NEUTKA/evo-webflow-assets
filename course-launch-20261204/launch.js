@@ -10,12 +10,20 @@
   const base=new URL('.',scriptUrl);
   const root=document.createElement('section');
   root.className=view==='placement'?'evo-launch evo-launch--placement':view==='account'?'card evo-account-courses':'evo-launch';
-  if(view==='account'){
-    root.hidden=true;
-    const settings=script.closest('.w-tab-pane')?.querySelector('.ms-cp');
+  function mountAccountRoot(){
+    if(root.isConnected)return true;
+    const settings=(script.closest('.w-tab-pane')||document).querySelector('.ms-cp');
     if(settings){
       const support=settings.querySelector('[aria-label="Account support"]');
-      settings.insertBefore(root,support);
+      settings.insertBefore(root,support||null);
+      return true;
+    }
+    return false;
+  }
+  if(view==='account'){
+    root.hidden=true;
+    if(!mountAccountRoot()){
+      document.addEventListener('DOMContentLoaded',()=>{mountAccountRoot();},{once:true});
     }
   }else script.before(root);
   const style=document.createElement('link');
@@ -782,6 +790,12 @@
   }
 
   async function myCourses(){
+    if(document.readyState==='loading'){
+      await new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true}));
+    }
+    if(!mountAccountRoot()){
+      script.before(root);
+    }
     if(!root.isConnected)return;
     const {c,signedIn}=await account();
     if(!signedIn)return;
