@@ -673,11 +673,25 @@
     root.innerHTML=status('Loading course…');
     const {c,user,signedIn}=await account();
     let state={};
+    let woState=null;
     if(signedIn){
       await api(c,product,'onboard');
       await savedPlacement(c,product);
       state=await api(c,product,'state');
+      if(!state.paid){
+        woState=await c.rpc('evo_welcome_offer_status').then(r=>r.data).catch(()=>null);
+      }
     }
+    const woLang=String(pickLanguage()||'en').toLowerCase().slice(0,2);
+    const woCtaLabels={
+      ru:'Открыть Welcome-оффер −69% (6 500 AMD)',
+      hy:'Բացել Welcome առաջարկը −69% (6 500 AMD)',
+      pt:'Abrir oferta Welcome −69% (6,500 AMD)',
+      es:'Abrir oferta Welcome −69% (6,500 AMD)',
+      tr:'%69 Hoş Geldin teklifini aç (6,500 AMD)',
+    };
+    const buyHref=()=>woState?.active?`/welcome-offer?product=${encodeURIComponent(product)}`:pricing(product);
+    const buyLabel=()=>woState?.active?(woCtaLabels[woLang]||'Unlock 69% Welcome Offer (6,500 AMD)'):'Buy this course';
     const catalog=state.paid?null:await buildAsset('catalog.json','json');
     if(!state.paid){
       root.innerHTML=`<section class="evo-hero"><p class="evo-eyebrow">English course</p><h1>${item(product)}</h1>
@@ -687,7 +701,7 @@
     const actions=root.querySelector('.evo-course-actions');
     if(!signedIn){actions.innerHTML=link(signIn(firstLesson(product)),'Try Lesson 1 free');return;}
     function paint(){
-      actions.innerHTML=state.first_complete?link(pricing(product),'Buy this course')+' '+button('first','Review Lesson 1','secondary'):
+      actions.innerHTML=state.first_complete?link(buyHref(),buyLabel())+' '+button('first','Review Lesson 1','secondary'):
         button('first','Try Lesson 1 free');
     }
     const frame=document.createElement('iframe');
@@ -750,7 +764,7 @@
           const outline=doc.querySelector('.trial-course-outline');
           if(outline){
             if(state.first_complete){
-              outline.append(Object.assign(doc.createElement('a'),{href:pricing(product),target:'_parent',textContent:'Buy this course'}));
+              outline.append(Object.assign(doc.createElement('a'),{href:buyHref(),target:'_parent',textContent:buyLabel()}));
             }
             doc.addEventListener('click',event=>{
               if(!event.target.closest?.('[data-action="map"]'))return;
@@ -778,8 +792,10 @@
           if(state.first_complete&&!root.querySelector('.evo-post-lesson-cta')){
             const bar=document.createElement('div');
             bar.className='evo-post-lesson-cta';
-            bar.style.cssText='position:sticky;bottom:0;z-index:50;background:#0f1c3f;color:#fff;padding:14px 20px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:14px;box-shadow:0 -8px 28px rgba(15,28,63,.22)';
-            bar.innerHTML=`<strong>Lesson 1 complete! Ready to unlock the full ${escape(item(product))} course?</strong> ${link(pricing(product),'Buy this course')}`;
+            bar.style.cssText=woState?.active
+              ?'position:sticky;bottom:0;z-index:50;background:linear-gradient(135deg,#0b1936 0%,#065f46 100%);color:#fff;padding:14px 20px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:14px;box-shadow:0 -8px 28px rgba(6,95,70,.26)'
+              :'position:sticky;bottom:0;z-index:50;background:#0f1c3f;color:#fff;padding:14px 20px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:14px;box-shadow:0 -8px 28px rgba(15,28,63,.22)';
+            bar.innerHTML=`<strong>Lesson 1 complete! Ready to unlock the full ${escape(item(product))} course?</strong> ${link(buyHref(),buyLabel())}`;
             root.append(bar);
           }
         }catch(error){showError(error);}
@@ -807,6 +823,7 @@
         open:'Открыть курс',openSs:'Открыть Self-Study',billing:'Платежи и чеки',
         switchLabel:'Вы в кабинете Self-Study (книги, карточки, прогресс)',switchBtn:'← Вернуться в «Мои курсы»',
         wbBanner:'⚡ Ваше персональное предложение 72ч активно: −50% на курс + Self-Study в подарок',wbBtn:'Открыть скидку →',
+        woBanner:'🎁 Ваш Welcome-оффер новичка (6 500 AMD · −69%): курс + Self-Study + 60 мин AI',woBtn:'Открыть −69% →',
         vTitle:'Минуты AI-голоса',vBal:'Осталось для разговорной практики:',vSub:'Минуты работают на всех курсах, в Self-Study и в кнопке «Talk to AI». Разовый платёж на 90 дней без подписок.',
         best:'Выгоднее',pack60:'+60 минут',pack120:'+120 минут',once:'разовый платёж · 90 дней',
         payCard:'Карта (Visa / MC / ArCa)',payMir:'МИР',opening:'Открываем защищённую оплату банка…',
@@ -819,6 +836,7 @@
         open:'Բացել դասընթացը',openSs:'Բացել Self-Study',billing:'Վճարումներ և կտրոններ',
         switchLabel:'Դուք Self-Study էջում եք (գրքեր, քարտեր, առաջընթաց)',switchBtn:'← Վերադառնալ «Իմ դասընթացները»',
         wbBanner:'⚡ Ձեր անհատական 72-ժամյա առաջարկն ակտիվ է․ −50% դասընթաց + Self-Study նվեր',wbBtn:'Բացել առաջարկը →',
+        woBanner:'🎁 Ձեր Welcome առաջարկը (6 500 AMD · −69%)․ դասընթաց + Self-Study + 60 ր AI',woBtn:'Բացել −69% →',
         vTitle:'AI ձայնային րոպեներ',vBal:'Մնացած խոսակցական ժամանակը․',vSub:'Րոպեները գործում են բոլոր դասընթացներում և Self-Study-ում։ Մեկանգամյա վճարում 90 օրով՝ առանց բաժանորդագրության։',
         best:'Ավելի շահավետ',pack60:'+60 րոպե',pack120:'+120 րոպե',once:'մեկանգամյա · 90 օր',
         payCard:'Քարտ (Visa / MC / ArCa)',payMir:'MIR',opening:'Բացում ենք բանկի պաշտպանված էջը…',
@@ -831,6 +849,7 @@
         open:'Continuar curso',openSs:'Abrir Self-Study',billing:'Pagamentos e recibos',
         switchLabel:'Você está no painel Self-Study (Livros, Cartões, Progresso)',switchBtn:'← Voltar para Meus Cursos',
         wbBanner:'⚡ Sua oferta pessoal de 72h está ativa: 50% OFF no curso + Self-Study grátis',wbBtn:'Abrir oferta →',
+        woBanner:'🎁 Sua oferta Welcome 72h (6,500 AMD · −69%): curso + Self-Study + 60 min IA',woBtn:'Abrir −69% →',
         vTitle:'Minutos de Voz IA',vBal:'Tempo restante de conversação:',vSub:'Funciona em todos os cursos, Self-Study e Talk to AI. Pagamento único válido por 90 dias, sem assinatura.',
         best:'Melhor valor',pack60:'+60 minutos',pack120:'+120 minutos',once:'pagamento único · 90 dias',
         payCard:'Cartão (Visa / MC / ArCa)',payMir:'MIR',opening:'Abrindo checkout seguro do banco…',
@@ -843,6 +862,7 @@
         open:'Continuar curso',openSs:'Abrir Self-Study',billing:'Pagos y recibos',
         switchLabel:'Estás en el panel Self-Study (Libros, Tarjetas, Progreso)',switchBtn:'← Volver a Mis Cursos',
         wbBanner:'⚡ Tu oferta personal de 72h está activa: 50% OFF en curso + Self-Study gratis',wbBtn:'Ver oferta →',
+        woBanner:'🎁 Tu oferta Welcome 72h (6,500 AMD · −69%): curso + Self-Study + 60 min IA',woBtn:'Abrir −69% →',
         vTitle:'Minutos de Voz IA',vBal:'Tiempo de conversación restante:',vSub:'Sirve en todos los cursos, Self-Study y Talk to AI. Pago único válido 90 días, sin suscripción.',
         best:'Mejor valor',pack60:'+60 minutos',pack120:'+120 minutos',once:'pago único · 90 días',
         payCard:'Tarjeta (Visa / MC / ArCa)',payMir:'MIR',opening:'Abriendo pasarela segura del banco…',
@@ -855,6 +875,7 @@
         open:'Kursa devam et',openSs:'Self-Study aç',billing:'Ödemeler ve makbuzlar',
         switchLabel:'Self-Study panelindesin (Kitaplar, Kartlar, İlerleme)',switchBtn:'← Kurslarıma Dön',
         wbBanner:'⚡ Kişisel 72 saatlik teklifin aktif: Kursta %50 indirim + Self-Study hediye',wbBtn:'Teklifi aç →',
+        woBanner:'🎁 72 saatlik Hoş Geldin teklifin (6,500 AMD · −%69): kurs + Self-Study + 60 dk AI',woBtn:'−%69’u aç →',
         vTitle:'AI Ses Dakikaları',vBal:'Kalan konuşma pratiği süresi:',vSub:'Tüm kurslarda, Self-Study ve Talk to AI içinde geçerli. Aboneliksiz 90 günlük tek seferlik paket.',
         best:'En avantajlı',pack60:'+60 dakika',pack120:'+120 dakika',once:'tek seferlik · 90 gün',
         payCard:'Kart (Visa / MC / ArCa)',payMir:'MIR',opening:'Güvenli banka ödemesi açılıyor…',
@@ -867,6 +888,7 @@
       open:'Continue course',openSs:'Open Self-Study',billing:'Billing and payments',
       switchLabel:'You are in Self-Study workspace (Books, Cards, Progress)',switchBtn:'← Back to My Courses',
       wbBanner:'⚡ Your personal 72-hour offer is active: 50% off any course + Self-Study FREE',wbBtn:'Open offer →',
+      woBanner:'🎁 Your 72h Welcome Offer (6,500 AMD · 69% OFF): any course + Self-Study FREE + 60 min AI',woBtn:'Unlock 69% OFF →',
       vTitle:'AI Voice Speaking Minutes',vBal:'Remaining speaking balance:',vSub:'Minutes work across all courses, Self-Study, and Talk to AI. One-time top-up valid for 90 days — no subscription.',
       best:'Best value',pack60:'+60 minutes',pack120:'+120 minutes',once:'one-time · 90 days',
       payCard:'Card (Visa / MC / ArCa)',payMir:'MIR',opening:'Opening secure bank checkout…',
@@ -898,7 +920,48 @@
       }
     };
 
-    let stateData={courses:[],ss:null,voice:null,wb:null};
+    let stateData={courses:[],ss:null,voice:null,wb:null,wo:null};
+    let woTick=null;
+    function syncWelcomeTopBanner(hasPaid){
+      if(woTick){clearInterval(woTick);woTick=null;}
+      const existing=document.getElementById('evo-wo-top-banner');
+      if(hasPaid||!stateData.wo?.active||!stateData.wo?.expires_at){
+        if(existing)existing.remove();
+        return;
+      }
+      const expMs=Date.parse(stateData.wo.expires_at);
+      const srvMs=Date.parse(stateData.wo.server_now||'');
+      const skew=Number.isFinite(srvMs)?(srvMs-Date.now()):0;
+      if(!Number.isFinite(expMs)||expMs-(Date.now()+skew)<=0){
+        if(existing)existing.remove();
+        return;
+      }
+      const bar=existing||document.createElement('div');
+      bar.id='evo-wo-top-banner';
+      bar.className='evo-wo-top-banner';
+      bar.innerHTML=`<span class="evo-wo-top-text">${escape(L.woBanner)}</span><div class="evo-wo-top-right"><span class="evo-wo-top-timer" data-wo-cd>--:--:--</span><a href="/welcome-offer">${escape(L.woBtn)}</a></div>`;
+      if(!existing){
+        const tabs=script.closest('.w-tabs')||document.querySelector('.w-tabs');
+        if(tabs)tabs.before(bar);
+        else root.prepend(bar);
+      }
+      const tick=()=>{
+        const rem=expMs-(Date.now()+skew);
+        if(rem<=0){
+          if(woTick){clearInterval(woTick);woTick=null;}
+          bar.remove();
+          return;
+        }
+        const s=Math.floor(rem/1000);
+        const hrs=Math.floor(s/3600);
+        const mins=Math.floor((s%3600)/60);
+        const secs=s%60;
+        const el=bar.querySelector('[data-wo-cd]');
+        if(el)el.textContent=`${String(hrs).padStart(2,'0')}h ${String(mins).padStart(2,'0')}m ${String(secs).padStart(2,'0')}s`;
+      };
+      tick();
+      woTick=setInterval(tick,1000);
+    }
     function paintNow(pendingPayId=null,resumeUrl=null){
       const rows=stateData.courses.filter(course=>course.paid).map(course=>{
         return `<li><div><strong>${escape(item(course.key))}</strong><p>${escape(L.until)} ${escape(fmtDate(course.ends_at))} · ${voiceTime(course.voice_remaining)} ${escape(L.left)}</p></div>${link(route(course.key),L.open)}</li>`;
@@ -950,6 +1013,7 @@
       root.innerHTML=`${wbHtml}<h2>${escape(L.courses)}</h2>${rows.length?`<ul>${rows.join('')}</ul>`:`<p class="evo-vt-empty">${escape(L.noCourse)}</p>`}${topupHtml}${link('/billing',L.billing,'evo-account-billing')}`;
       root.hidden=false;
       const hasPaidCourse=stateData.courses.some(course=>course.paid);
+      const hasAnyPaid=hasPaidCourse||Boolean(stateData.ss?.paid);
       const existingBar=document.getElementById('evo-ss-back-to-courses');
       if(hasPaidCourse){
         if(!existingBar){
@@ -964,17 +1028,19 @@
       }else if(existingBar){
         existingBar.remove();
       }
+      syncWelcomeTopBanner(hasAnyPaid);
       window.EvoFxPricing?.apply();
     }
 
     async function loadAndPaint(){
-      const [courses,ss,voiceRes,wbRes]=await Promise.all([
+      const [courses,ss,voiceRes,wbRes,woRes]=await Promise.all([
         Promise.all(courseProducts.map(async key=>({key,...await api(c,key,'state').catch(()=>({paid:false}))}))),
         api(c,'self-study','state').catch(()=>null),
         c.rpc('evo_voice_balance_summary').then(r=>r.data).catch(()=>null),
         c.rpc('evo_winback_status').then(r=>r.data).catch(()=>null),
+        c.rpc('evo_welcome_offer_status').then(r=>r.data).catch(()=>null),
       ]);
-      stateData={courses,ss,voice:voiceRes,wb:wbRes};
+      stateData={courses,ss,voice:voiceRes,wb:wbRes,wo:woRes};
       paintNow();
     }
 
