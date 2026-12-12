@@ -55,6 +55,9 @@ body:has(.evo-launch--first-lesson[data-contextual-voice]) #ee-fab{display:none}
 .ms-cp .evo-account-courses a{color:#2446c4;font-weight:650}
 .evo-wb-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:12px 15px;margin:0 0 16px;border-radius:12px;background:linear-gradient(135deg,#0f1c3f 0%,#1d4ed8 100%);color:#fff;font-size:13.5px;font-weight:700}
 .evo-wb-banner a{background:#facc15;color:#0f172a!important;padding:7px 13px;border-radius:9px;text-decoration:none;font-weight:800;white-space:nowrap}
+.evo-ss-switcher{max-width:960px;margin:14px auto 12px;padding:11px 18px;border-radius:14px;background:linear-gradient(135deg,#0f1c3f 0%,#1d4ed8 100%);color:#fff;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;font:600 14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;box-shadow:0 8px 22px rgba(15,28,63,.12)}
+.evo-ss-switcher a{background:#fff;color:#1d4ed8!important;padding:8px 15px;border-radius:10px;text-decoration:none;font-weight:800;white-space:nowrap;transition:background .15s ease}
+.evo-ss-switcher a:hover{background:#eff6ff}
 .evo-vt-empty{margin:0 0 14px;color:#64748b;font-size:14px}
 .evo-voice-topup{margin:18px 0 16px;padding:16px;border-radius:14px;background:#f7faff;border:1px solid #d7e5fb}
 .evo-vt-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}

@@ -53,7 +53,7 @@
       noCourses: 'You have no active course purchases yet.', browse: 'Explore courses',
       ssBadge: 'SELF-STUDY LIBRARY INCLUDED', ssTitle: 'Self-Study Library (668+ lessons)',
       ssDesc: 'Full Grammar, Vocabulary, Listening, Reading, Writing & 362 adapted book chapters unlocked.',
-      ssBtn: 'Open Self-Study Library →',
+      ssBtn: 'Open Self-Study Library →', ssDeskBtn: 'Self-Study workspace (Books & Progress) →',
       calloutTitle: 'Want more speaking practice with AI Voice?',
       calloutDesc: 'Add +60 or +120 minutes anytime — one-time payment valid for 90 days, zero subscriptions.',
       calloutBtn: 'Buy AI Voice minutes →',
@@ -88,7 +88,7 @@
       noCourses: 'У вас пока нет активных покупок курсов.', browse: 'Выбрать курс',
       ssBadge: 'БИБЛИОТЕКА SELF-STUDY ОТКРЫТА', ssTitle: 'Библиотека Self-Study (668+ уроков)',
       ssDesc: 'Полный доступ ко всем урокам грамматики, лексики, аудирования, чтения и 362 главам книг.',
-      ssBtn: 'Открыть библиотеку Self-Study →',
+      ssBtn: 'Открыть библиотеку Self-Study →', ssDeskBtn: 'Кабинет Self-Study (книги и прогресс) →',
       calloutTitle: 'Нужно больше практики разговорного английского с AI?',
       calloutDesc: 'Докупите +60 или +120 минут в любой момент — разовый платёж на 90 дней без подписок.',
       calloutBtn: 'Докупить минуты AI-голоса →',
@@ -123,7 +123,7 @@
       noCourses: 'Դուք դեռ ակտիվ դասընթացներ չունեք։', browse: 'Ընտրել դասընթաց',
       ssBadge: 'SELF-STUDY ԳՐԱԴԱՐԱՆԸ ԲԱՑ Է', ssTitle: 'Self-Study գրադարան (668+ դաս)',
       ssDesc: 'Քերականություն, բառապաշար, լսողական, ընթերցանություն և 362 գրքի գլուխներ։',
-      ssBtn: 'Բացել Self-Study գրադարանը →',
+      ssBtn: 'Բացել Self-Study գրադարանը →', ssDeskBtn: 'Self-Study էջ (գրքեր և առաջընթաց) →',
       calloutTitle: 'Ցանկանո՞ւմ եք ավելի շատ խոսակցական պրակտիկա AI-ի հետ',
       calloutDesc: 'Ավելացրեք +60 կամ +120 րոպե ցանկացած պահի՝ մեկանգամյա վճարում 90 օրով։',
       calloutBtn: 'Գնել AI ձայնային րոպեներ →',
@@ -158,7 +158,7 @@
       noCourses: 'Você ainda não tem cursos ativos.', browse: 'Explorar cursos',
       ssBadge: 'BIBLIOTECA SELF-STUDY LIBERADA', ssTitle: 'Biblioteca Self-Study (668+ aulas)',
       ssDesc: 'Gramática, Vocabulário, Listening, Leitura, Escrita e 362 capítulos de livros desbloqueados.',
-      ssBtn: 'Abrir biblioteca Self-Study →',
+      ssBtn: 'Abrir biblioteca Self-Study →', ssDeskBtn: 'Painel Self-Study (Livros e Progresso) →',
       calloutTitle: 'Quer praticar ainda mais conversação com IA?',
       calloutDesc: 'Adicione +60 ou +120 minutos a qualquer momento — pagamento único válido por 90 dias, sem assinatura.',
       calloutBtn: 'Comprar minutos de Voz IA →',
@@ -193,7 +193,7 @@
       noCourses: 'Aún no tienes cursos activos.', browse: 'Ver cursos',
       ssBadge: 'BIBLIOTECA SELF-STUDY INCLUIDA', ssTitle: 'Biblioteca Self-Study (668+ lecciones)',
       ssDesc: 'Gramática, Vocabulario, Listening, Lectura, Escritura y 362 capítulos de libros desbloqueados.',
-      ssBtn: 'Abrir biblioteca Self-Study →',
+      ssBtn: 'Abrir biblioteca Self-Study →', ssDeskBtn: 'Panel Self-Study (Libros y Progreso) →',
       calloutTitle: '¿Quieres practicar más inglés hablado con IA?',
       calloutDesc: 'Añade +60 o +120 minutos cuando quieras — pago único válido 90 días, sin suscripciones.',
       calloutBtn: 'Comprar minutos de Voz IA →',
@@ -228,7 +228,7 @@
       noCourses: 'Henüz aktif kurs satın alımın yok.', browse: 'Kursları incele',
       ssBadge: 'SELF-STUDY KÜTÜPHANESİ AÇIK', ssTitle: 'Self-Study Kütüphanesi (668+ ders)',
       ssDesc: 'Gramer, Kelime, Dinleme, Okuma, Yazma ve 362 kitap bölümü tamamen açık.',
-      ssBtn: 'Self-Study Kütüphanesini Aç →',
+      ssBtn: 'Self-Study Kütüphanesini Aç →', ssDeskBtn: 'Self-Study Paneli (Kitaplar ve İlerleme) →',
       calloutTitle: 'AI ile daha fazla konuşma pratiği yapmak ister misin?',
       calloutDesc: 'İstediğin zaman +60 veya +120 dakika ekle — 90 gün geçerli tek seferlik ödeme, abonelik yok.',
       calloutBtn: 'AI Ses dakikası satın al →',
@@ -417,7 +417,8 @@
         <h2>${escape(L.ssTitle)}</h2>
         <p class="eca-course-desc">${escape(L.ssDesc)}</p>
         <div class="eca-course-actions">
-          <a class="eca-primary" href="/self-study-access">${escape(L.ssBtn)}</a>
+          <a class="eca-primary" href="/personal-account?workspace=self-study">${escape(L.ssDeskBtn)}</a>
+          <a class="eca-secondary" href="/self-study-access">${escape(L.ssBtn)}</a>
         </div>
       </div>
       <dl class="eca-course-details">

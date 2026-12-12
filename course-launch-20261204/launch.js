@@ -791,6 +791,7 @@
       ru:{
         courses:'Мои курсы',noCourse:'Пока нет купленных курсов.',until:'Доступ до',left:'осталось AI-голоса',
         open:'Открыть курс',openSs:'Открыть Self-Study',billing:'Платежи и чеки',
+        switchLabel:'Вы в кабинете Self-Study (книги, карточки, прогресс)',switchBtn:'← Вернуться в «Мои курсы»',
         wbBanner:'⚡ Ваше персональное предложение 72ч активно: −50% на курс + Self-Study в подарок',wbBtn:'Открыть скидку →',
         vTitle:'Минуты AI-голоса',vBal:'Осталось для разговорной практики:',vSub:'Минуты работают на всех курсах, в Self-Study и в кнопке «Talk to AI». Разовый платёж на 90 дней без подписок.',
         best:'Выгоднее',pack60:'+60 минут',pack120:'+120 минут',once:'разовый платёж · 90 дней',
@@ -802,6 +803,7 @@
       hy:{
         courses:'Իմ դասընթացները',noCourse:'Դեռ գնված դասընթացներ չկան։',until:'Հասանելի է մինչև',left:'AI ձայն է մնացել',
         open:'Բացել դասընթացը',openSs:'Բացել Self-Study',billing:'Վճարումներ և կտրոններ',
+        switchLabel:'Դուք Self-Study էջում եք (գրքեր, քարտեր, առաջընթաց)',switchBtn:'← Վերադառնալ «Իմ դասընթացները»',
         wbBanner:'⚡ Ձեր անհատական 72-ժամյա առաջարկն ակտիվ է․ −50% դասընթաց + Self-Study նվեր',wbBtn:'Բացել առաջարկը →',
         vTitle:'AI ձայնային րոպեներ',vBal:'Մնացած խոսակցական ժամանակը․',vSub:'Րոպեները գործում են բոլոր դասընթացներում և Self-Study-ում։ Մեկանգամյա վճարում 90 օրով՝ առանց բաժանորդագրության։',
         best:'Ավելի շահավետ',pack60:'+60 րոպե',pack120:'+120 րոպե',once:'մեկանգամյա · 90 օր',
@@ -813,6 +815,7 @@
       pt:{
         courses:'Meus cursos',noCourse:'Nenhum curso pago ainda.',until:'Acesso até',left:'de Voz IA restante',
         open:'Continuar curso',openSs:'Abrir Self-Study',billing:'Pagamentos e recibos',
+        switchLabel:'Você está no painel Self-Study (Livros, Cartões, Progresso)',switchBtn:'← Voltar para Meus Cursos',
         wbBanner:'⚡ Sua oferta pessoal de 72h está ativa: 50% OFF no curso + Self-Study grátis',wbBtn:'Abrir oferta →',
         vTitle:'Minutos de Voz IA',vBal:'Tempo restante de conversação:',vSub:'Funciona em todos os cursos, Self-Study e Talk to AI. Pagamento único válido por 90 dias, sem assinatura.',
         best:'Melhor valor',pack60:'+60 minutos',pack120:'+120 minutos',once:'pagamento único · 90 dias',
@@ -824,6 +827,7 @@
       es:{
         courses:'Mis cursos',noCourse:'Aún no tienes cursos pagados.',until:'Acceso hasta',left:'de Voz IA restante',
         open:'Continuar curso',openSs:'Abrir Self-Study',billing:'Pagos y recibos',
+        switchLabel:'Estás en el panel Self-Study (Libros, Tarjetas, Progreso)',switchBtn:'← Volver a Mis Cursos',
         wbBanner:'⚡ Tu oferta personal de 72h está activa: 50% OFF en curso + Self-Study gratis',wbBtn:'Ver oferta →',
         vTitle:'Minutos de Voz IA',vBal:'Tiempo de conversación restante:',vSub:'Sirve en todos los cursos, Self-Study y Talk to AI. Pago único válido 90 días, sin suscripción.',
         best:'Mejor valor',pack60:'+60 minutos',pack120:'+120 minutos',once:'pago único · 90 días',
@@ -835,6 +839,7 @@
       tr:{
         courses:'Kurslarım',noCourse:'Henüz satın alınmış kurs yok.',until:'Erişim bitişi',left:'AI Ses kaldı',
         open:'Kursa devam et',openSs:'Self-Study aç',billing:'Ödemeler ve makbuzlar',
+        switchLabel:'Self-Study panelindesin (Kitaplar, Kartlar, İlerleme)',switchBtn:'← Kurslarıma Dön',
         wbBanner:'⚡ Kişisel 72 saatlik teklifin aktif: Kursta %50 indirim + Self-Study hediye',wbBtn:'Teklifi aç →',
         vTitle:'AI Ses Dakikaları',vBal:'Kalan konuşma pratiği süresi:',vSub:'Tüm kurslarda, Self-Study ve Talk to AI içinde geçerli. Aboneliksiz 90 günlük tek seferlik paket.',
         best:'En avantajlı',pack60:'+60 dakika',pack120:'+120 dakika',once:'tek seferlik · 90 gün',
@@ -846,6 +851,7 @@
     })[lang]||{
       courses:'My courses',noCourse:'No purchased courses yet.',until:'Access through',left:'speaking time left',
       open:'Continue course',openSs:'Open Self-Study',billing:'Billing and payments',
+      switchLabel:'You are in Self-Study workspace (Books, Cards, Progress)',switchBtn:'← Back to My Courses',
       wbBanner:'⚡ Your personal 72-hour offer is active: 50% off any course + Self-Study FREE',wbBtn:'Open offer →',
       vTitle:'AI Voice Speaking Minutes',vBal:'Remaining speaking balance:',vSub:'Minutes work across all courses, Self-Study, and Talk to AI. One-time top-up valid for 90 days — no subscription.',
       best:'Best value',pack60:'+60 minutes',pack120:'+120 minutes',once:'one-time · 90 days',
@@ -929,6 +935,21 @@
 
       root.innerHTML=`${wbHtml}<h2>${escape(L.courses)}</h2>${rows.length?`<ul>${rows.join('')}</ul>`:`<p class="evo-vt-empty">${escape(L.noCourse)}</p>`}${topupHtml}${link('/billing',L.billing,'evo-account-billing')}`;
       root.hidden=false;
+      const hasPaidCourse=stateData.courses.some(course=>course.paid);
+      const existingBar=document.getElementById('evo-ss-back-to-courses');
+      if(hasPaidCourse){
+        if(!existingBar){
+          const bar=document.createElement('div');
+          bar.id='evo-ss-back-to-courses';
+          bar.className='evo-ss-switcher';
+          bar.innerHTML=`<span>📚 ${escape(L.switchLabel)}</span><a href="/courses-account">${escape(L.switchBtn)}</a>`;
+          const tabs=script.closest('.w-tabs')||document.querySelector('.w-tabs');
+          if(tabs)tabs.before(bar);
+          else root.prepend(bar);
+        }
+      }else if(existingBar){
+        existingBar.remove();
+      }
       window.EvoFxPricing?.apply();
     }
 
