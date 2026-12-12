@@ -785,13 +785,190 @@
     if(!root.isConnected)return;
     const {c,signedIn}=await account();
     if(!signedIn)return;
-    const courses=await Promise.all(courseProducts.map(async key=>({key,...await api(c,key,'state')})));
-    const rows=courses.filter(course=>course.paid).map(course=>{
-      const until=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeZone:'Asia/Yerevan'}).format(new Date(course.ends_at));
-      return `<li><div><strong>${escape(item(course.key))}</strong><p>Paid · Access through ${escape(until)} · ${voiceTime(course.voice_remaining)} speaking time left</p></div>${link(route(course.key),'Continue course')}</li>`;
-    }).join('');
-    root.innerHTML=`<h2>My courses</h2>${rows?`<ul>${rows}</ul>`:''}${link('/billing','Billing and payments','evo-account-billing')}`;
-    root.hidden=false;
+    loadFxScript();
+    const lang=String(pickLanguage()||'en').toLowerCase().slice(0,2);
+    const L=({
+      ru:{
+        courses:'Мои курсы',noCourse:'Пока нет купленных курсов.',until:'Доступ до',left:'осталось AI-голоса',
+        open:'Открыть курс',openSs:'Открыть Self-Study',billing:'Платежи и чеки',
+        wbBanner:'⚡ Ваше персональное предложение 72ч активно: −50% на курс + Self-Study в подарок',wbBtn:'Открыть скидку →',
+        vTitle:'Минуты AI-голоса',vBal:'Осталось для разговорной практики:',vSub:'Минуты работают на всех курсах, в Self-Study и в кнопке «Talk to AI». Разовый платёж на 90 дней без подписок.',
+        best:'Выгоднее',pack60:'+60 минут',pack120:'+120 минут',once:'разовый платёж · 90 дней',
+        payCard:'Карта (Visa / MC / ArCa)',payMir:'МИР',opening:'Открываем защищённую оплату банка…',
+        checking:'Подтверждаем покупку минут в банке…',added:'Оплата подтверждена! Дополнительные минуты AI-голоса зачислены на ваш баланс.',
+        pending:'Ожидаем подтверждение банка…',checkBtn:'Проверить статус',failed:'Оплата не завершена. Попробуйте ещё раз.',
+        errPay:'Не удалось открыть оплату. Попробуйте снова через пару секунд.'
+      },
+      hy:{
+        courses:'Իմ դասընթացները',noCourse:'Դեռ գնված դասընթացներ չկան։',until:'Հասանելի է մինչև',left:'AI ձայն է մնացել',
+        open:'Բացել դասընթացը',openSs:'Բացել Self-Study',billing:'Վճարումներ և կտրոններ',
+        wbBanner:'⚡ Ձեր անհատական 72-ժամյա առաջարկն ակտիվ է․ −50% դասընթաց + Self-Study նվեր',wbBtn:'Բացել առաջարկը →',
+        vTitle:'AI ձայնային րոպեներ',vBal:'Մնացած խոսակցական ժամանակը․',vSub:'Րոպեները գործում են բոլոր դասընթացներում և Self-Study-ում։ Մեկանգամյա վճարում 90 օրով՝ առանց բաժանորդագրության։',
+        best:'Ավելի շահավետ',pack60:'+60 րոպե',pack120:'+120 րոպե',once:'մեկանգամյա · 90 օր',
+        payCard:'Քարտ (Visa / MC / ArCa)',payMir:'MIR',opening:'Բացում ենք բանկի պաշտպանված էջը…',
+        checking:'Հաստատում ենք վճարումը բանկի հետ…',added:'Վճարումը հաստատված է։ Լրացուցիչ AI ձայնային րոպեները ավելացված են։',
+        pending:'Սպասում ենք բանկի հաստատմանը…',checkBtn:'Ստուգել կարգավիճակը',failed:'Վճարումը չավարտվեց։ Փորձեք կրկին։',
+        errPay:'Չհաջողվեց բացել վճարումը։ Փորձեք մի փոքր ուշ։'
+      },
+      pt:{
+        courses:'Meus cursos',noCourse:'Nenhum curso pago ainda.',until:'Acesso até',left:'de Voz IA restante',
+        open:'Continuar curso',openSs:'Abrir Self-Study',billing:'Pagamentos e recibos',
+        wbBanner:'⚡ Sua oferta pessoal de 72h está ativa: 50% OFF no curso + Self-Study grátis',wbBtn:'Abrir oferta →',
+        vTitle:'Minutos de Voz IA',vBal:'Tempo restante de conversação:',vSub:'Funciona em todos os cursos, Self-Study e Talk to AI. Pagamento único válido por 90 dias, sem assinatura.',
+        best:'Melhor valor',pack60:'+60 minutos',pack120:'+120 minutos',once:'pagamento único · 90 dias',
+        payCard:'Cartão (Visa / MC / ArCa)',payMir:'MIR',opening:'Abrindo checkout seguro do banco…',
+        checking:'Confirmando seu pagamento…',added:'Pagamento confirmado! Seus minutos extras de Voz IA foram adicionados.',
+        pending:'Aguardando confirmação do banco…',checkBtn:'Verificar status',failed:'O pagamento não foi concluído. Tente novamente.',
+        errPay:'Não foi possível abrir o checkout agora.'
+      },
+      es:{
+        courses:'Mis cursos',noCourse:'Aún no tienes cursos pagados.',until:'Acceso hasta',left:'de Voz IA restante',
+        open:'Continuar curso',openSs:'Abrir Self-Study',billing:'Pagos y recibos',
+        wbBanner:'⚡ Tu oferta personal de 72h está activa: 50% OFF en curso + Self-Study gratis',wbBtn:'Ver oferta →',
+        vTitle:'Minutos de Voz IA',vBal:'Tiempo de conversación restante:',vSub:'Sirve en todos los cursos, Self-Study y Talk to AI. Pago único válido 90 días, sin suscripción.',
+        best:'Mejor valor',pack60:'+60 minutos',pack120:'+120 minutos',once:'pago único · 90 días',
+        payCard:'Tarjeta (Visa / MC / ArCa)',payMir:'MIR',opening:'Abriendo pasarela segura del banco…',
+        checking:'Confirmando tu pago…',added:'¡Pago confirmado! Tus minutos extra de Voz IA ya están en tu saldo.',
+        pending:'Esperando confirmación bancaria…',checkBtn:'Comprobar estado',failed:'El pago no se completó. Inténtalo de nuevo.',
+        errPay:'No pudimos abrir el pago ahora.'
+      },
+      tr:{
+        courses:'Kurslarım',noCourse:'Henüz satın alınmış kurs yok.',until:'Erişim bitişi',left:'AI Ses kaldı',
+        open:'Kursa devam et',openSs:'Self-Study aç',billing:'Ödemeler ve makbuzlar',
+        wbBanner:'⚡ Kişisel 72 saatlik teklifin aktif: Kursta %50 indirim + Self-Study hediye',wbBtn:'Teklifi aç →',
+        vTitle:'AI Ses Dakikaları',vBal:'Kalan konuşma pratiği süresi:',vSub:'Tüm kurslarda, Self-Study ve Talk to AI içinde geçerli. Aboneliksiz 90 günlük tek seferlik paket.',
+        best:'En avantajlı',pack60:'+60 dakika',pack120:'+120 dakika',once:'tek seferlik · 90 gün',
+        payCard:'Kart (Visa / MC / ArCa)',payMir:'MIR',opening:'Güvenli banka ödemesi açılıyor…',
+        checking:'Ödemen doğrulanıyor…',added:'Ödeme onaylandı! Ekstra AI Ses dakikaların hesabına eklendi.',
+        pending:'Banka onayı bekleniyor…',checkBtn:'Durumu kontrol et',failed:'Ödeme tamamlanmadı. Tekrar dene.',
+        errPay:'Ödeme sayfası şu an açılamadı.'
+      }
+    })[lang]||{
+      courses:'My courses',noCourse:'No purchased courses yet.',until:'Access through',left:'speaking time left',
+      open:'Continue course',openSs:'Open Self-Study',billing:'Billing and payments',
+      wbBanner:'⚡ Your personal 72-hour offer is active: 50% off any course + Self-Study FREE',wbBtn:'Open offer →',
+      vTitle:'AI Voice Speaking Minutes',vBal:'Remaining speaking balance:',vSub:'Minutes work across all courses, Self-Study, and Talk to AI. One-time top-up valid for 90 days — no subscription.',
+      best:'Best value',pack60:'+60 minutes',pack120:'+120 minutes',once:'one-time · 90 days',
+      payCard:'Card (Visa / MC / ArCa)',payMir:'MIR',opening:'Opening secure bank checkout…',
+      checking:'Confirming your voice pack payment…',added:'Payment confirmed! Your extra AI Voice minutes have been added.',
+      pending:'Waiting for bank confirmation…',checkBtn:'Check status',failed:'Payment was not completed. Please try again.',
+      errPay:'Could not open checkout right now. Please try again.'
+    };
+
+    const urlOk=value=>{try{const u=new URL(value);return u.protocol==='https:'&&['epg.arca.am','payment.vtb.am','gatepaysecure.com'].includes(u.hostname)&&!u.username&&!u.password&&!u.port?u.href:null;}catch{return null;}};
+    const fmtDate=iso=>new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeZone:'Asia/Yerevan'}).format(new Date(iso));
+    let notice='';let noticeKind='info';
+
+    const verifyTopup=async(paymentId)=>{
+      notice=L.checking;noticeKind='info';paintNow();
+      try{
+        const res=await invoke(c,'evo-one-time-payment-status',{payment_id:paymentId});
+        if(res?.paid&&res?.processed){
+          notice=L.added;noticeKind='ok';
+          const clean=new URL(location.href);
+          ['payment','payment_id','voice_pack'].forEach(k=>clean.searchParams.delete(k));
+          history.replaceState({},document.title,clean.pathname+clean.search+clean.hash);
+          await loadAndPaint();
+          return;
+        }
+        if(res?.status==='failed'){notice=L.failed;noticeKind='err';paintNow();return;}
+        notice=L.pending;noticeKind='info';paintNow(paymentId,res?.can_resume&&res?.checkout_url?urlOk(res.checkout_url):null);
+      }catch{
+        notice=L.pending;noticeKind='info';paintNow(paymentId,null);
+      }
+    };
+
+    let stateData={courses:[],ss:null,voice:null,wb:null};
+    function paintNow(pendingPayId=null,resumeUrl=null){
+      const rows=stateData.courses.filter(course=>course.paid).map(course=>{
+        return `<li><div><strong>${escape(item(course.key))}</strong><p>${escape(L.until)} ${escape(fmtDate(course.ends_at))} · ${voiceTime(course.voice_remaining)} ${escape(L.left)}</p></div>${link(route(course.key),L.open)}</li>`;
+      });
+      if(stateData.ss?.paid&&stateData.ss?.ends_at){
+        rows.push(`<li><div><strong>Self-Study Library (668+ lessons)</strong><p>${escape(L.until)} ${escape(fmtDate(stateData.ss.ends_at))}</p></div>${link('/self-study-access',L.openSs)}</li>`);
+      }
+      const wbHtml=stateData.wb?.active
+        ?`<div class="evo-wb-banner"><span>${escape(L.wbBanner)}</span><a href="/special-offer">${escape(L.wbBtn)}</a></div>`:'';
+
+      const v=stateData.voice;
+      const totalSec=Number(v?.total_seconds_left||0);
+      const salesOn=Boolean(v?.sales_enabled);
+      const topupHtml=v?.signed_in?`
+        <div class="evo-voice-topup">
+          <div class="evo-vt-head">
+            <div>
+              <h3>🎙️ ${escape(L.vTitle)}</h3>
+              <p class="evo-vt-sub">${escape(L.vSub)}</p>
+            </div>
+            <div class="evo-vt-bal">
+              <small>${escape(L.vBal)}</small>
+              <strong>${voiceTime(totalSec)}</strong>
+            </div>
+          </div>
+          ${notice?`<div class="evo-vt-notice is-${noticeKind}">${escape(notice)}${resumeUrl?` <a href="${attr(resumeUrl)}">${escape(L.payCard)}</a>`:''}${pendingPayId?` <button type="button" class="evo-vt-mini" data-vp-verify="${attr(pendingPayId)}">${escape(L.checkBtn)}</button>`:''}</div>`:''}
+          ${salesOn?`<div class="evo-vp-grid">
+            <div class="evo-vp-card" data-evo-fx-amd="2500">
+              <div class="evo-vp-top"><strong>${escape(L.pack60)}</strong></div>
+              <div class="evo-vp-price" data-evo-fx-primary>≈ $7 USD</div>
+              <div class="evo-vp-sub" data-evo-fx-sub>2,500 AMD · ${escape(L.once)}</div>
+              <div class="evo-vp-btns">
+                <button type="button" class="evo-vp-btn primary" data-vp-buy="evo_voice_pack_60" data-vp-prov="fastbank">${escape(L.payCard)}</button>
+                <button type="button" class="evo-vp-btn" data-vp-buy="evo_voice_pack_60" data-vp-prov="vtb">${escape(L.payMir)}</button>
+              </div>
+            </div>
+            <div class="evo-vp-card is-best" data-evo-fx-amd="4500">
+              <div class="evo-vp-top"><strong>${escape(L.pack120)}</strong><span class="evo-vp-badge">${escape(L.best)}</span></div>
+              <div class="evo-vp-price" data-evo-fx-primary>≈ $13 USD</div>
+              <div class="evo-vp-sub" data-evo-fx-sub>4,500 AMD · ${escape(L.once)}</div>
+              <div class="evo-vp-btns">
+                <button type="button" class="evo-vp-btn primary" data-vp-buy="evo_voice_pack_120" data-vp-prov="fastbank">${escape(L.payCard)}</button>
+                <button type="button" class="evo-vp-btn" data-vp-buy="evo_voice_pack_120" data-vp-prov="vtb">${escape(L.payMir)}</button>
+              </div>
+            </div>
+          </div>`:''}
+        </div>`:'';
+
+      root.innerHTML=`${wbHtml}<h2>${escape(L.courses)}</h2>${rows.length?`<ul>${rows.join('')}</ul>`:`<p class="evo-vt-empty">${escape(L.noCourse)}</p>`}${topupHtml}${link('/billing',L.billing,'evo-account-billing')}`;
+      root.hidden=false;
+      window.EvoFxPricing?.apply();
+    }
+
+    async function loadAndPaint(){
+      const [courses,ss,voiceRes,wbRes]=await Promise.all([
+        Promise.all(courseProducts.map(async key=>({key,...await api(c,key,'state').catch(()=>({paid:false}))}))),
+        api(c,'self-study','state').catch(()=>null),
+        c.rpc('evo_voice_balance_summary').then(r=>r.data).catch(()=>null),
+        c.rpc('evo_winback_status').then(r=>r.data).catch(()=>null),
+      ]);
+      stateData={courses,ss,voice:voiceRes,wb:wbRes};
+      paintNow();
+    }
+
+    root.addEventListener('click',async ev=>{
+      const vBtn=ev.target.closest?.('[data-vp-verify]');
+      if(vBtn){await verifyTopup(vBtn.getAttribute('data-vp-verify'));return;}
+      const btn=ev.target.closest?.('[data-vp-buy]');
+      if(!btn||btn.disabled)return;
+      const planKey=btn.getAttribute('data-vp-buy');
+      const provider=btn.getAttribute('data-vp-prov');
+      root.querySelectorAll('[data-vp-buy]').forEach(b=>{b.disabled=true;});
+      notice=L.opening;noticeKind='info';paintNow();
+      root.querySelectorAll('[data-vp-buy]').forEach(b=>{b.disabled=true;});
+      try{
+        const data=await invoke(c,'evo-create-one-time-checkout',{provider,plan_key:planKey});
+        const href=data?.checkout_url?urlOk(data.checkout_url):null;
+        if(!data?.payment_id||!href)throw Error('checkout_unavailable');
+        location.assign(href);
+      }catch(err){
+        if(err?.paymentId){await verifyTopup(err.paymentId);return;}
+        notice=L.errPay;noticeKind='err';paintNow();
+      }
+    });
+
+    await loadAndPaint();
+    const retPay=param.get('payment_id');
+    if(retPay&&param.get('voice_pack')==='1'){
+      await verifyTopup(retPay);
+    }
   }
 
   async function selfStudy(){
