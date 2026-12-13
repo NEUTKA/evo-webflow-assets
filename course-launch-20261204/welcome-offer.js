@@ -18,15 +18,16 @@
     ok: true,
     country: 'US',
     defaultCurrency: 'USD',
-    amdPerUnit: { AMD: 1, USD: 360, EUR: 390, BRL: 62, TRY: 7.0, MXN: 18.1, RUB: 4.3, GBP: 465 },
-    rateDate: '2026-12-12',
+    amdPerUnit: { AMD: 1, USD: 360, EUR: 390, KZT: 0.72, BRL: 62, TRY: 7.0, MXN: 18.1, RUB: 4.3, GBP: 465 },
+    rateDate: '2026-12-13',
     source: 'Official FX',
   };
 
-  const CURRENCY_ORDER = ['USD', 'AMD', 'EUR', 'BRL', 'TRY', 'MXN', 'RUB', 'GBP'];
+  const CURRENCY_ORDER = ['USD', 'AMD', 'KZT', 'EUR', 'RUB', 'BRL', 'TRY', 'MXN', 'GBP'];
   const FORMATTERS = {
     AMD: (v) => `${Math.round(v).toLocaleString('en-US')} AMD`,
     USD: (v) => `≈ $${Math.round(v).toLocaleString('en-US')} USD`,
+    KZT: (v) => `≈ ${Math.round(v).toLocaleString('en-US')} ₸`,
     EUR: (v) => `≈ €${Math.round(v).toLocaleString('en-US')} EUR`,
     BRL: (v) => `≈ R$${Math.round(v).toLocaleString('en-US')} BRL`,
     TRY: (v) => `≈ ₺${Math.round(v).toLocaleString('en-US')} TRY`,
@@ -107,7 +108,7 @@
       support: 'Support',
       refund: 'Refund and cancellation',
       loading: 'Checking your Welcome Offer…',
-      loginBannerNote: 'Available for new Evo-English learners during their first 72 hours',
+      loginBannerNote: 'Free signup, no card required · Try Lesson 1 & AI Voice first — your 69% Welcome Offer stays locked for 3 days',
       loginBtnHero: 'Sign in or create free account to unlock −69% →',
       loginPanelTitle: 'Ready to claim your 72-hour Welcome Bundle?',
       loginPanelText: 'Sign in with Google or your Evo-English email in 5 seconds to reveal your personal 72-hour countdown timer, pick your level (A1–B2), and activate your bundle.',
@@ -191,7 +192,7 @@
       support: 'Поддержка',
       refund: 'Возврат и отмена',
       loading: 'Проверяем ваш Welcome-оффер…',
-      loginBannerNote: 'Доступно новым ученикам Evo-English в первые 72 часа после регистрации',
+      loginBannerNote: 'Регистрация бесплатна и без карты · Сначала попробуйте Урок 1 и AI-голос — скидка −69% сохранится за вами на 3 дня',
       loginBtnHero: 'Войти или создать аккаунт и открыть −69% →',
       loginPanelTitle: 'Готовы забрать стартовый пакет со скидкой 69%?',
       loginPanelText: 'Войдите через Google или Email за 5 секунд — сразу откроется ваш личный 72-часовой таймер, выбор курса (A1–B2) и оплата 6 500 AMD.',
@@ -275,7 +276,7 @@
       support: 'Աջակցություն',
       refund: 'Վերադարձ և չեղարկում',
       loading: 'Ստուգում ենք ձեր Welcome առաջարկը…',
-      loginBannerNote: 'Հասանելի է նոր Evo-English հաշիվների համար առաջին 72 ժամում',
+      loginBannerNote: 'Գրանցումն անվճար է՝ առանց քարտի · Նախ փորձեք 1-ին դասը և AI ձայնը, իսկ −69% զեղչը կմնա 3 օր',
       loginBtnHero: 'Մուտք գործել և բացել −69% առաջարկը →',
       loginPanelTitle: 'Պատրա՞ստ եք վերցնել 69% Welcome փաթեթը',
       loginPanelText: 'Մուտք գործեք ձեր Evo-English հաշիվ՝ ձեր 72-ժամյա հաշվիչը, մակարդակի ընտրությունը և 6 500 AMD գինը բացելու համար։',
@@ -359,7 +360,7 @@
       support: 'Suporte',
       refund: 'Reembolso e cancelamento',
       loading: 'Verificando sua oferta de boas-vindas…',
-      loginBannerNote: 'Disponível para novos alunos Evo-English nas primeiras 72 horas',
+      loginBannerNote: 'Cadastro grátis e sem cartão · Teste a Aula 1 e a Voz IA primeiro — seu desconto de 69% fica garantido por 3 dias',
       loginBtnHero: 'Entrar ou criar conta grátis e liberar −69% →',
       loginPanelTitle: 'Pronto para garantir 69% de economia?',
       loginPanelText: 'Entre com Google ou seu e-mail Evo-English em 5 segundos para ver seu cronômetro de 72 horas, escolher seu nível (A1–B2) e ativar o pacote.',
@@ -443,7 +444,7 @@
       support: 'Soporte',
       refund: 'Reembolso y cancelación',
       loading: 'Comprobando tu oferta de bienvenida…',
-      loginBannerNote: 'Disponible para nuevos estudiantes de Evo-English en sus primeras 72 horas',
+      loginBannerNote: 'Registro gratis y sin tarjeta · Prueba la Lección 1 y Voz IA primero — tu 69% OFF queda reservado por 3 días',
       loginBtnHero: 'Iniciar sesión o crear cuenta y abrir −69% →',
       loginPanelTitle: '¿Listo para aprovechar un 69% de ahorro total?',
       loginPanelText: 'Inicia sesión con Google o tu cuenta Evo-English en 5 segundos para ver tu temporizador de 72 horas, elegir tu nivel (A1–B2) y activar el paquete.',
@@ -527,7 +528,7 @@
       support: 'Destek',
       refund: 'İade ve iptal',
       loading: 'Hoş Geldin teklifin kontrol ediliyor…',
-      loginBannerNote: 'Yeni Evo-English üyeleri için ilk 72 saat geçerlidir',
+      loginBannerNote: 'Ücretsiz kayıt, kart gerekmez · Önce 1. Dersi ve AI Ses’i dene — %69 indirimin 3 gün boyunca saklı kalır',
       loginBtnHero: 'Giriş yap veya ücretsiz hesap aç ve −%69’u aç →',
       loginPanelTitle: 'Toplam %69 tasarrufunu almaya hazır mısın?',
       loginPanelText: 'Kişisel 72 saatlik sayacını görmek, seviyeni (A1–B2) seçmek ve paketi açmak için Google veya Evo-English hesabınla 5 saniyede giriş yap.',
@@ -898,17 +899,19 @@
   function renderPriceStripHtml(offerAmd) {
     const L = t();
     const offerFormatted = formatAmd(offerAmd);
+    const perMonthFormatted = formatAmd(offerAmd / 3);
     const regularFormatted = formatAmd(REGULAR_BUNDLE_AMD);
     const courseFormatted = formatAmd(REGULAR_COURSE_AMD);
     const ssFormatted = formatAmd(REGULAR_SELFSTUDY_AMD);
     const formulaLine = L.breakdownFormula.replace('{course}', courseFormatted).replace('{ss}', ssFormatted);
     const rateLine = L.rateNote.replace('{date}', fxData?.rateDate || FALLBACK_FX.rateDate);
+    const moUnit = ({ ru: '/ мес', hy: '/ ամիս', pt: '/ mês', es: '/ mes', tr: '/ ay' })[currentLang] || '/ mo';
 
     return `<div class="evwo-price-strip">
       <div>
         <div class="evwo-price-old">${escape(L.regularLabel)}: <s>${escape(regularFormatted)}</s></div>
         <div class="evwo-price-formula">${escape(formulaLine)}</div>
-        <div class="evwo-price-main">${escape(offerFormatted)}</div>
+        <div class="evwo-price-main">${escape(offerFormatted)} <span style="font-size:0.46em;font-weight:800;color:#065f46;vertical-align:middle;">(${escape(perMonthFormatted)} ${escape(moUnit)})</span></div>
         <div class="evwo-price-sub"><strong>${offerAmd.toLocaleString('en-US')} AMD</strong> · ${escape(L.chargedOnce)}</div>
         <div class="evwo-price-rate">${escape(rateLine)}</div>
       </div>

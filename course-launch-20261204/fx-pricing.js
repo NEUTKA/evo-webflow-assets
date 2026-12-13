@@ -12,15 +12,16 @@
     ok: true,
     country: 'US',
     defaultCurrency: 'USD',
-    supportedCurrencies: ['USD', 'AMD', 'EUR', 'BRL', 'TRY', 'MXN', 'RUB', 'GBP'],
-    amdPerUnit: { AMD: 1, USD: 360, EUR: 390, BRL: 62, TRY: 7.0, MXN: 18.1, RUB: 4.3, GBP: 465 },
-    rateDate: '2026-12-11',
+    supportedCurrencies: ['USD', 'AMD', 'KZT', 'EUR', 'RUB', 'BRL', 'TRY', 'MXN', 'GBP'],
+    amdPerUnit: { AMD: 1, USD: 360, EUR: 390, KZT: 0.72, BRL: 62, TRY: 7.0, MXN: 18.1, RUB: 4.3, GBP: 465 },
+    rateDate: '2026-12-13',
     source: 'Official FX'
   };
 
   const FORMATTERS = {
     AMD: (v) => `${Math.round(v).toLocaleString('en-US')} AMD`,
     USD: (v) => `≈ $${Math.round(v).toLocaleString('en-US')} USD`,
+    KZT: (v) => `≈ ${Math.round(v).toLocaleString('en-US')} ₸`,
     EUR: (v) => `≈ €${Math.round(v).toLocaleString('en-US')} EUR`,
     BRL: (v) => `≈ R$${Math.round(v).toLocaleString('en-US')} BRL`,
     TRY: (v) => `≈ ₺${Math.round(v).toLocaleString('en-US')} TRY`,
@@ -29,7 +30,7 @@
     GBP: (v) => `≈ £${Math.round(v).toLocaleString('en-US')} GBP`
   };
 
-  const ORDER = ['USD', 'AMD', 'EUR', 'BRL', 'TRY', 'MXN', 'RUB', 'GBP'];
+  const ORDER = ['USD', 'AMD', 'KZT', 'EUR', 'RUB', 'BRL', 'TRY', 'MXN', 'GBP'];
 
   let fxData = null;
   let currentCurrency = null;
