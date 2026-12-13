@@ -145,6 +145,12 @@
     let registered = false, secondsLeft = 0, locked = false, accessDenied = false;
     let accessCode = "", quotaKind = "";
     let courseProduct=null,courseLimit=0;
+    const closeKeyPrefix = 'evo:pending-voice-close:';
+    const closeWindowMs = 90_000;
+    const voiceSessionId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+    let pendingEnd = null;
+    let closingStart = null;
+    let endRecovery = null;
     const greetingKey='evo_voice_greeted_v1';let greeted=false;
     try{greeted=sessionStorage.getItem(greetingKey)==='1';}catch{}
     const style = document.createElement('style');style.id='evo-lesson-voice-css';
@@ -213,7 +219,14 @@
         :locked?label+' · voice time used up'
         :quotaKind?label+' · '+format(remaining)+' of '+format(courseLimit)+' left':'';
     }
-    function controls(){const running=!!current;voice.disabled=running;mainButton.textContent=running?'End conversation':'Start conversation';mainButton.disabled=locked;mute.disabled=!current?.active;}
+    function controls(){
+      const running = Boolean(current);
+      const ending = Boolean(pendingEnd || closingStart);
+      voice.disabled = running || ending;
+      mainButton.textContent = running ? 'End conversation' : ending ? 'Ending conversation…' : 'Start conversation';
+      mainButton.disabled = ending || (locked && !running);
+      mute.disabled = !current?.active;
+    }
     async function invoke(action,body={},signal){
       const product=global.__evoPaidCourse?.product || (action==='session'?courseProduct:null);
       const {data,error:failure}=await client.functions.invoke('assistant_voice',{body:{action,...body,...(product?{course_product:product}:{})},...(signal?{signal}: {})});
@@ -243,9 +256,99 @@
       usage();controls();
     }
     function isCurrent(r){return current===r && !r.cancelled;}
-    async function endMeter(r){
-      if(!r.sid || r.meterEnded)return;r.meterEnded=true;
-      try{const d=await invoke('end',{voice_session_id:r.sid});if(!current && !destroyed)applyUsage(d);}catch{}
+    async function closeStorageKey() {
+      try {
+        const {data} = await client.auth.getSession();
+        const userId = data?.session?.user?.id;
+        return userId ? closeKeyPrefix + userId : null;
+      } catch { return null; }
+    }
+    function savedEnd(key) {
+      if (!key) return null;
+      try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+    }
+    function clearSavedEnd(key, id) {
+      if (!key) return;
+      try {
+        if (savedEnd(key)?.id === id) localStorage.removeItem(key);
+      } catch {}
+    }
+    function showEnding() {
+      if (destroyed) return;
+      setStatus('thinking', 'Ending conversation…');
+      controls();
+    }
+    function settleEnd(record, usageData, message = '') {
+      if (pendingEnd !== record) return;
+      clearTimeout(record.timer);
+      pendingEnd = null;
+      if (destroyed || current) return;
+      if (usageData) applyUsage(usageData);
+      controls();
+      if (!closingStart && !accessDenied) {
+        setStatus('idle', locked && secondsLeft <= 0 ? 'Voice time used up' : message ? 'Previous conversation may still be open' : record.label);
+        if (message) error(message);
+      }
+    }
+    async function finishEnd(record) {
+      if (pendingEnd !== record || record.inFlight) return;
+      if (Date.now() >= record.expiresAt) {
+        clearSavedEnd(record.key, record.id);
+        settleEnd(record, null, 'Could not confirm that the previous conversation ended. Try again in a moment.');
+        return;
+      }
+      record.inFlight = true;
+      try {
+        const key = record.key && await closeStorageKey();
+        if (key && key !== record.key) {
+          settleEnd(record);
+          return;
+        }
+        if (record.key && !key) throw new Error('Voice account session is unavailable');
+        // Keep the pending record until the authenticated end request is acknowledged.
+        const signal = typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(8_000) : undefined;
+        const data = await invoke('end', {voice_session_id: record.id}, signal);
+        clearSavedEnd(record.key, record.id);
+        settleEnd(record, data);
+      } catch {
+        if (pendingEnd === record && !destroyed) {
+          const delay = Math.min(1_000 * 2 ** record.attempts++, 8_000);
+          record.timer = setTimeout(() => void finishEnd(record), Math.max(0, Math.min(delay, record.expiresAt - Date.now())));
+        }
+      } finally {
+        record.inFlight = false;
+      }
+    }
+    function queueEnd(id, key, expiresAt, label = 'Ready to talk') {
+      if (!voiceSessionId.test(id || '') || pendingEnd) return;
+      if (key) {
+        try { localStorage.setItem(key, JSON.stringify({id, expiresAt})); } catch {}
+      }
+      pendingEnd = {id, key, expiresAt, label, attempts: 0};
+      showEnding();
+      void finishEnd(pendingEnd);
+    }
+    function recoverEnd() {
+      if (pendingEnd || destroyed) return Promise.resolve();
+      if (!endRecovery) {
+        endRecovery = closeStorageKey().then(key => {
+          if (pendingEnd || current || destroyed) return;
+          const saved = savedEnd(key);
+          if (!saved) return;
+          const remaining = saved.expiresAt - Date.now();
+          if (!voiceSessionId.test(saved.id || '') || !Number.isFinite(remaining) || remaining <= 0 || remaining > closeWindowMs) {
+            clearSavedEnd(key, saved.id);
+            return;
+          }
+          queueEnd(saved.id, key, saved.expiresAt);
+        }).finally(() => { endRecovery = null; });
+      }
+      return endRecovery;
+    }
+    function endMeter(r) {
+      const label = r.closeReason === 'idle' ? 'Stopped after 10 seconds of silence'
+        : r.closeReason === 'hidden' ? 'Conversation ended while page was hidden' : 'Ready to talk';
+      queueEnd(r.sid, r.closeKey, Date.now() + closeWindowMs, label);
     }
     function disposeTransport(r){
       if(r.disposed)return;r.disposed=true;clearTimeout(r.closeTimer);
@@ -253,7 +356,8 @@
     }
     function stop(reason='user'){
       const r=current;if(!r)return;
-      current=null;r.cancelled=true;
+      current=null;r.cancelled=true;r.closeReason=reason;
+      if (r.awaitingSession) closingStart = r;
       r.timers.forEach(t=>{clearTimeout(t);clearInterval(t);});
       r.stream?.getTracks().forEach(t=>t.stop());
       r.analysers.forEach(a=>{try{a.source.disconnect();void a.ctx.close();}catch{}});
@@ -265,8 +369,9 @@
           r.closeTimer=setTimeout(()=>disposeTransport(r),1200);
         }else disposeTransport(r);
       }catch{disposeTransport(r);}
-      void endMeter(r);controls();usage();mute.textContent='Mute mic';
-      setStatus('idle',reason==='idle'?'Stopped after 10 seconds of silence':reason==='hidden'?'Conversation ended while page was hidden':'Ready to talk');
+      endMeter(r);controls();usage();mute.textContent='Mute mic';
+      if (pendingEnd || closingStart) showEnding();
+      else setStatus('idle', 'Ready to talk');
       track('ai_voice_session_ended',{source:'lesson_assistant',reason});
     }
     function limit(r){
@@ -340,14 +445,18 @@
       finally{r.askBusy=false;if(isCurrent(r) && revision!==selectionRevision)void askSelection(r);}
     }
     async function start(){
-      if(current || locked || destroyed)return;
+      if(current || pendingEnd || closingStart || locked || destroyed)return;
+      await recoverEnd();
+      if(current || pendingEnd || closingStart || locked || destroyed || document.hidden)return;
       const r={id:++sequence,greet:!greeted,cancelled:false,active:false,timers:[],analysers:[],lastActivity:Date.now(),lastUser:0,lastAi:0,replyPendingSince:null,voiced:0,failures:0,captions:{user:'',assistant:''}};
       current=r;error('');$('.ee-v-caption').hidden=true;controls();setStatus('thinking','Connecting…');
       r.timers.push(setTimeout(()=>{if(isCurrent(r) && !r.active){stop('timeout');error('The voice connection timed out. Please try again.');}},45000));
       let ctx=context();lastContext=contextAPI.updateText(ctx);
       $('.ee-v-lesson').textContent=ctx?`${(ctx.level||'').replace('plus','+').toUpperCase()} · ${ctx.title}`:'Your English Voice Coach';
       try{
-        const access=await invoke('status');if(!isCurrent(r))return;applyUsage(access);
+        const [access, closeKey] = await Promise.all([invoke('status'), closeStorageKey()]);
+        if(!isCurrent(r))return;applyUsage(access);
+        r.closeKey = closeKey;
         if(locked){
           stop('limit');
           setStatus('idle',accessCode==='REGISTRATION_REQUIRED'?'Sign in to talk':secondsLeft>0?'Voice unavailable':'Voice access required');
@@ -381,9 +490,11 @@
         r.stream.getTracks().forEach(t=>r.pc.addTrack(t,r.stream));
         const offer=await r.pc.createOffer();if(!isCurrent(r))return;await r.pc.setLocalDescription(offer);await waitIce(r.pc);if(!isCurrent(r))return;
         ctx=context();lastContext=contextAPI.updateText(ctx);
+        r.awaitingSession = true;
         const d=await invoke('session',{voice:voice.value,level:ctx?.level || 'b1',greet:r.greet,sdp:r.pc.localDescription?.sdp,...(ctx?{lesson_context:ctx}:{})});
+        r.awaitingSession = false;
         r.sid=d?.voice_session_id;
-        if(!isCurrent(r)){void endMeter(r);return;}
+        if(!isCurrent(r)){endMeter(r);return;}
         if(!d?.transport?.sdp || !r.sid)throw new Error('The voice service returned an incomplete connection. Please try again.');
         applyUsage(d,r);await r.pc.setRemoteDescription({type:'answer',sdp:d.transport.sdp});if(!isCurrent(r))return;
         r.lastActivity=Date.now();r.timers.push(setInterval(()=>monitor(r),120),setInterval(()=>void heartbeat(r),15000),setInterval(usage,1000));
@@ -394,7 +505,19 @@
         if(e.code==='SUBSCRIPTION_REQUIRED'){requireSubscription(e.info);return;}
         if(e.code==='REGISTRATION_REQUIRED' || e.code==='ACCOUNT_ACCESS_REQUIRED'){applyUsage(e.info);setStatus('idle','Account required');return;}
         if(/LIMIT/.test(e.code||'')){limit();return;}
+        if(e.code==='VOICE_ALREADY_RUNNING'){
+          await recoverEnd();
+          if(!pendingEnd && !current) error('A conversation is still open. End it in the original tab, or try again in a moment.');
+          return;
+        }
         error(e.name==='NotAllowedError'?'Microphone access was not granted. Allow the microphone when you are ready.':e.message);
+      } finally {
+        r.awaitingSession = false;
+        if (closingStart === r) {
+          closingStart = null;
+          if (!pendingEnd && !current && !destroyed && !accessDenied) setStatus('idle', 'Ready to talk');
+          if (!destroyed) controls();
+        }
       }
     }
     function updateContext(){
@@ -413,13 +536,15 @@
       $('.ee-v-selection').hidden=!selection;$('.ee-v-selection').textContent=selection?'Selected text: '+selection:'';
       if(!orb && !orbPending)orbPending=global.EvoLessonOrb($('.ee-v-orb'),()=>state).then(value=>{orbPending=null;if(destroyed || panel.hidden)value.dispose();else orb=value;}).catch(()=>{orbPending=null;});
       track('ai_assistant_opened',{source:selection?'translator_popup':'floating_button',has_prefill:!!selection});
-      if(current){updateContext();if(selection)void askSelection(current);}else if(autoStart)void start();
+      if(current){updateContext();if(selection)void askSelection(current);}
+      else if(autoStart)void start();
+      else void recoverEnd();
     }
     function close(){stop('close');panel.hidden=true;fab.setAttribute('aria-expanded','false');orb?.dispose();orb=null;selection='';selectionLanguage='';fab.focus();}
     function focusTask(e){if(panel.contains(e.target))return;const found=e.target?.closest?.(contextAPI.taskSelector);if(found){focused=found;updateContext();}}
     function onChange(e){if(!panel.contains(e.target))updateContext();}
     function onClick(e){if(e.target?.closest?.('main,.main-wrapper,[data-evo-theory],.w-tab-link,[role="tab"]'))updateContext();}
-    function onHidden(){if(document.hidden)stop('hidden');}
+    function onHidden(){if(document.hidden)stop('hidden');else void recoverEnd();}
     function onPageHide(){stop('navigation');orb?.dispose();orb=null;panel.hidden=true;fab.setAttribute('aria-expanded','false');}
     function adjustFab(){const pop=document.getElementById('translate-popup');fab.style.bottom=pop?(innerHeight-pop.getBoundingClientRect().top+16)+'px':'';}
     const observer=new MutationObserver(adjustFab);observer.observe(document.body,{childList:true,subtree:true});
@@ -429,7 +554,7 @@
     $('.ee-v-play').onclick=()=>{void audio.play().then(()=>$('.ee-v-play').hidden=true).catch(()=>error('Your browser blocked audio. Check this tab’s sound settings.'));};
     panel.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();close();}};
     document.addEventListener('focusin',focusTask);document.addEventListener('change',onChange);document.addEventListener('click',onClick);document.addEventListener('visibilitychange',onHidden);global.addEventListener('resize',adjustFab);
-    function destroy(){destroyed=true;stop('navigation');orb?.dispose();observer.disconnect();clearTimeout(updateTimer);panel.remove();fab.remove();style.remove();document.removeEventListener('focusin',focusTask);document.removeEventListener('change',onChange);document.removeEventListener('click',onClick);document.removeEventListener('visibilitychange',onHidden);global.removeEventListener('resize',adjustFab);global.removeEventListener('pagehide',onPageHide);}
+    function destroy(){destroyed=true;stop('navigation');clearTimeout(pendingEnd?.timer);orb?.dispose();observer.disconnect();clearTimeout(updateTimer);panel.remove();fab.remove();style.remove();document.removeEventListener('focusin',focusTask);document.removeEventListener('change',onChange);document.removeEventListener('click',onClick);document.removeEventListener('visibilitychange',onHidden);global.removeEventListener('resize',adjustFab);global.removeEventListener('pagehide',onPageHide);}
     global.addEventListener('pagehide',onPageHide);global.openAssistant=open;
     const api={open,close,destroy,version:VERSION};global.__evoLessonVoice=api;return api;
   }
