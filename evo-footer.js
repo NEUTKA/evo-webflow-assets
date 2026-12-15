@@ -1,3 +1,152 @@
+
+/* Evo-English learner access. The database owns the dates, level list and AI balances. */
+(function () {
+  'use strict';
+  const path = location.pathname.replace(/\/+$/, '') || '/';
+  const lessons = /^\/(?:grammar-lessons|vocabulary-lessons|listening|reading-lessons|writing|a1-grammar-section)(?:\/|$)/.test(path);
+  const routes = {'/a1-course-preview':'a1','/a2-course':'a2','/b1-course':'b1','/b1-upper-course':'b1plus','/b2-pre-advanced-course':'b2'};
+  const product = routes[path];
+  const account = ['/personal-account','/courses-account'].includes(path);
+  let state, timer, mounted = false, lastCheck = 0, viewer, client;
+  const signup = () => '/login?tab=signup&next=' + encodeURIComponent(path + location.search);
+  const levelOf = p => p === 'b1plus' ? 'B1+' : p.toUpperCase();
+  const root = document.documentElement;
+  const style = document.createElement('style');
+  style.textContent = '#evo-access-summary{box-sizing:border-box;width:min(1060px,calc(100% - 32px));margin:18px auto;padding:18px 22px;border:1px solid #cbdff2;background:#f1f8ff;color:#173451;border-radius:18px;font:15px/1.52 system-ui;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;text-align:left}#evo-access-summary strong{display:block;font-size:18px;margin-bottom:4px}#evo-access-summary p{margin:3px 0;max-width:690px}#evo-access-summary a,#evo-locked-cards a{color:#075aab;text-decoration:underline;font-weight:600}#evo-access-summary .ea-go{display:inline-block;color:#fff;background:#155ab6;border-radius:10px;padding:10px 16px;text-decoration:none}#evo-locked-cards{padding:28px 22px;font:16px/1.6 system-ui;color:#173451;background:#f1f8ff;border-radius:16px}html[data-ee-cards=locked] #cards-app{display:none!important}#quota{display:none!important}';
+  (document.head || root).appendChild(style);
+  const date = v => new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(new Date(v));
+  const scope = a => JSON.stringify([a?.library_levels, a?.cards_access, a?.trial_active, a?.purchased_courses?.map(c=>[c.product,c.ends_at,c.trial])]);
+  function schedule(a) {
+    clearTimeout(timer);
+    if (!a?.next_check_at || !a?.server_now) return;
+    const delta = Date.parse(a.next_check_at) - Date.parse(a.server_now);
+    if (Number.isFinite(delta) && delta>0) timer = setTimeout(()=>location.reload(),Math.min(2147480000,delta+300));
+  }
+  async function checkLesson(sb) {
+    const slug = document.querySelector('meta[name="evo-tracking-slug"]')?.content || null;
+    return sb.rpc('evo_lesson_access', {p_path:path,p_slug:slug});
+  }
+  function showCards(a) {
+    if(path!=='/personal-account')return;
+    root.dataset.eeCards=a?.cards_access?'open':'locked';
+    const el=document.getElementById('cards-app');
+    if(!el || a?.cards_access || document.getElementById('evo-locked-cards'))return;
+    const info=document.createElement('section');
+    info.id='evo-locked-cards';
+    info.innerHTML='<strong>Your vocabulary is saved</strong><p>Choose a course or Self-study to create and practise cards. You can still read books and use the dictionary for free.</p><a href="/pricing">Explore plans</a> &nbsp; <a href="/dictionary">Open dictionary</a>';
+    el.before(info);
+  }
+  function render(a) {
+    if(!a?.ok)return;
+    showCards(a);
+    if (!account || !['self_study','student'].includes(a.role))return;
+    let box=document.getElementById('evo-access-summary');
+    if(!box){
+      const target = document.getElementById('evo-course-account') || document.querySelector('main .w-tabs') || document.querySelector('main');
+      if(!target)return;
+      box=document.createElement('section');box.id='evo-access-summary';box.setAttribute('aria-label','Learning access');
+      target.before(box);
+    }
+    const title = a.trial_active ? 'Full access until '+date(a.active_trial_ends_at)
+      : a.library_all ? 'Self-study · A1 to C1'
+      : a.has_access ? 'Your library · '+a.library_levels.join(' and ') : 'Keep learning for free';
+    const info = a.trial_active ? 'All five courses, the entire Self-study library and personal flashcards are open.'
+      : a.library_all ? 'All library levels are open. Your account also includes flashcards.'+(a.access_until?' Access until '+date(a.access_until)+'.':'')
+      : a.has_access ? 'Your courses include all library lessons at the same levels and personal flashcards.'
+      : 'Lesson 1 of every course, books, the dictionary and translation are free. Your progress is saved.';
+    box.replaceChildren();
+    const inner=document.createElement('div'), heading=document.createElement('strong'),desc=document.createElement('p');
+    heading.textContent=title;desc.textContent=info;inner.append(heading,desc);
+    if(a.chat_metered){
+      const remaining=document.createElement('p');remaining.textContent=a.text_remaining+' of 20 AI chat replies left · 5 voice minutes shared across the trial. Writing and speaking checks are unlimited.';inner.append(remaining);
+    }
+    const nav=document.createElement('p');
+    for(const [url,p] of Object.entries(routes)){
+      const link=document.createElement('a');link.href=url;link.textContent=levelOf(p);
+      link.title=a.purchased_courses?.some(c=>c.product===p)?'Open course':'Open free Lesson 1';
+      nav.append(link,document.createTextNode('   '));
+    }
+    nav.style.whiteSpace='pre-wrap';inner.append(nav);
+    const cta=document.createElement('a');cta.className='ea-go';cta.href='/pricing';cta.textContent='View plans';
+    box.append(inner,cta);
+  }
+  function updateLabels() {
+    const msg=document.querySelector('#evc-guest-modal p');
+    if(msg?.textContent.includes('3 minutes'))msg.textContent='Confirm your email to try all courses for 3 days, including 5 minutes of voice practice. No card needed.';
+    if(path==='/self-study-access'){
+      const p=document.querySelector('.evo-launch .evo-hero p');
+      if(p?.textContent.includes('15 AI'))p.textContent='Confirm your email to start 72 hours of full access to all courses and the library, with 20 AI chat replies and 5 minutes of voice practice.';
+    }
+    if(product && !viewer) {
+      const link=document.querySelector('.evo-course-actions a[href*="/login"]');
+      if(link&&!link.dataset.evoTrial){link.dataset.evoTrial='1';link.textContent='Create a free account · Try all courses for 3 days';}
+    }
+    if(path==='/courses-account' && state?.trial_active){
+      document.querySelectorAll('#evo-course-account .eca-course').forEach(card=>{
+        const raw=card.querySelector('a.eca-primary')?.getAttribute('href');
+        const entry=state.purchased_courses?.find(c=>c.product===routes[raw]);
+        if(!entry?.trial || card.dataset.evoTrial)return;
+        card.dataset.evoTrial='1';
+        const cost=card.querySelector('.eca-course-details > div:first-child');
+        if(cost)cost.hidden=true;
+        const term=card.querySelector('.eca-course-details > div:nth-child(2)');
+        if(term)term.hidden=true;
+        const chip=card.querySelector('.eca-level-chip');
+        if(chip)chip.textContent=levelOf(entry.product)+' · Free trial';
+        const label=card.querySelector('.eca-course-details > div:last-child dt');
+        if(label)label.textContent='Shared voice time';
+      });
+    }
+  }
+  async function reloadRights(force){
+    if(!client)return;
+    const {data,error}=await client.auth.getSession();
+    if(error)return;
+    const user=data?.session?.user;
+    const next=user&&!user.is_anonymous?user.id:null;
+    if(force && viewer!==undefined && next!==viewer){location.reload();return;}
+    viewer=next;
+    if(!viewer){updateLabels();return;}
+    const result=lessons?await checkLesson(client):await client.rpc('evo_get_access_status');
+    if(result.error || !result.data)return;
+    const a=result.data;
+    if(force && state && (scope(state)!==scope(a) || lessons&&!a.lesson_allowed)){location.reload();return;}
+    state=a;lastCheck=Date.now();
+    if(account||product||lessons||path==='/self-study-access'||path==='/ai-chat-assistant')schedule(a);
+    render(a);updateLabels();
+  }
+  function mount(sb){
+    if(mounted || !sb?.auth)return;
+    mounted=true;client=sb;
+    const relevant=account || product || lessons || ['/self-study-access','/ai-chat-assistant'].includes(path);
+    if(relevant) {
+      reloadRights(false).catch(()=>{});
+      addEventListener('focus',()=>{if(Date.now()-lastCheck>5000)reloadRights(true).catch(()=>{});});
+      addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
+      sb.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT' && (lessons||product||account))location.reload();});
+    }
+    if(product || ['/courses-account','/self-study-access','/ai-chat-assistant'].includes(path)){
+      let queued=false;
+      const obs=new MutationObserver(()=>{if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;updateLabels();});});
+      obs.observe(document.body,{subtree:true,childList:true});
+    }
+    document.addEventListener('click',async e=>{
+      const target=e.target.closest?.('[data-evo-add-card],#evo-tr-save,#popup-save');
+      if(!target||target.dataset.eeAuthorized==='yes')return;
+      e.stopImmediatePropagation();e.preventDefault();
+      try{
+        const res=await sb.auth.getSession();
+        if(!res.data?.session?.user||res.data.session.user.is_anonymous){location.assign(signup());return;}
+        const {data,error}=await sb.rpc('evo_has_personal_cards_access');
+        if(error)throw error;
+        if(!data){location.assign('/pricing?reason=cards');return;}
+        target.dataset.eeAuthorized='yes';try{target.click();}finally{delete target.dataset.eeAuthorized;}
+      }catch{window.alert('We could not check your access. Please try again.');}
+    },true);
+  }
+  window.EvoLearningAccess={lessons,checkLesson,mount};
+})();
+
 /* Lesson-only context. No account screens, arbitrary form values or answer keys. */
 (function (global) {
   'use strict';
@@ -212,7 +361,7 @@
       const guestLink=$('.ee-v-limit'), pricingLink=$('.ee-v-pricing');
       guestLink.hidden=accessCode!=='REGISTRATION_REQUIRED';
       pricingLink.hidden=!registered || secondsLeft>0 || accessCode==='ACCOUNT_ACCESS_REQUIRED' || quotaKind==='teacher';
-      $('.ee-v-usage').textContent=accessCode==='REGISTRATION_REQUIRED'?'Create a free account to get 3 minutes of Talk to AI.'
+      $('.ee-v-usage').textContent=accessCode==='REGISTRATION_REQUIRED'?'Confirm your email for 3 days of full access, including 5 minutes of Talk to AI.'
         :accessCode==='ACCOUNT_ACCESS_REQUIRED'?'Confirm and finish setting up your account to use Talk to AI.'
         :locked && remaining>0?'Talk to AI is temporarily unavailable.'
         :quotaKind==='personal-unlimited'?(locked?'Unlimited voice access ended':'Unlimited voice practice')
@@ -612,7 +761,7 @@
     const {data:userData,error:userError}=await sb.auth.getUser();
     if(userError)throw new Error('Sign-in verification unavailable');
     if(!userData?.user)redirect('/login?next='+encodeURIComponent(location.pathname));
-    const {data:access,error}=await sb.rpc('evo_get_access_status');
+    const {data:access,error}=await (window.EvoLearningAccess.lessons?window.EvoLearningAccess.checkLesson(sb):sb.rpc('evo_get_access_status'));
     if(error||!access)throw new Error('Access verification unavailable');
     if(!access.ok) {
       if(access.reason==='email_unconfirmed')redirect('/login?confirm_email=1');
@@ -686,7 +835,7 @@ window.EvoBillingUI = {
    const {data,error:e}=result||await sb.rpc('evo_get_billing_status');
    if(e||!data?.ok){error.textContent='We could not load your subscription. Please refresh to try again.';return;}
    billing=data;
-   info.textContent=!data.has_access?'Your free or paid access period has ended. Choose a plan to continue.':data.reason==='teacher_link'?'Your access is included through your teacher. No payment is required while your connection is active.':
+   info.textContent=data.reason==='course'?'Your course includes library lessons at the same level.':data.reason==='self_study_90d'?'Your library access ends on '+date(data.access_until)+'.':data.reason==='complimentary'?'You have complimentary access.':!data.has_access?'Your free or paid access period has ended. Choose a plan to continue.':data.reason==='teacher_link'?'Your access is included through your teacher. No payment is required while your connection is active.':
     data.reason==='paid'?'Your paid access is available until '+date(data.current_period_end)+'.':
     'Your free access is available until '+date(data.trial_ends_at)+'.';
    if(data.auto_renews&&data.provider==='vtb'){
@@ -1069,7 +1218,7 @@ window.EvoBillingUI = {
 '/writing-b1-upper-intermediate',
 '/writing-b2-pre-advanced',
 
-        '/books',
+        '/books','/dictionary','/test','/find-your-level',
 
         '/welcome',
         '/for-teachers',
@@ -1087,12 +1236,12 @@ window.EvoBillingUI = {
         '/reading-lessons',
         '/writing',
 
-        '/books/books-section',
+
         '/a1-grammar-section',
 
         '/billing',
         '/find-teacher',
-        '/test'
+
     ];
 
     const EVO_ROLE_HOME = {
@@ -1133,7 +1282,7 @@ window.EvoBillingUI = {
     }
 
     function evoRevealPage() {
-        document.documentElement.classList.remove('evo-auth-checking');
+        document.documentElement.classList.remove('evo-auth-checking','ee-rights-pending');
     }
 
     function evoRedirectTo(url) {
@@ -4217,7 +4366,7 @@ function evoAllowStudentApps() {
             const canContinue = await initGlobalAuthGuard();
             if (!canContinue) return;
 
-            initAuthUIToggleAndLogout();
+            window.EvoLearningAccess.mount(window.supabaseClient); initAuthUIToggleAndLogout();
             if (window.EvoBillingUI) window.EvoBillingUI.mount();
             if (evoIsProtectedPath(window.location.pathname) && !['/personal-account','/student-dashboard','/ai-chat-assistant'].includes(evoNormalizePath(window.location.pathname)) && !window.location.pathname.startsWith('/billing')) {
                 const next = window.__evoCurrentAccess?.next_check_at;
@@ -4225,7 +4374,7 @@ function evoAllowStudentApps() {
                 window.addEventListener('focus', async () => {
                     try {
                         const {data,error}=await window.supabaseClient.rpc('evo_get_access_status');
-                        if (!error && data?.ok && !data.has_access && data.payment_required) await window.EvoDashboardAccess.ensure(null,true);
+                        if (!error && data?.ok && ((!data.has_access && data.payment_required)||window.EvoLearningAccess.lessons)) await window.EvoDashboardAccess.ensure(null,true);
                     } catch (_) {}
                 });
             }
