@@ -11,6 +11,48 @@
   const signup = () => '/login?tab=signup&next=' + encodeURIComponent(path + location.search);
   const levelOf = p => p === 'b1plus' ? 'B1+' : p.toUpperCase();
   const root = document.documentElement;
+  const history=[];
+  function openChat(){
+    let dialog=document.getElementById('evo-text-tutor');
+    if(dialog){dialog.showModal();return;}
+    dialog=document.createElement('dialog');
+    dialog.id='evo-text-tutor';
+    dialog.style.cssText='border:0;border-radius:20px;width:min(460px,92vw);box-sizing:border-box;padding:22px;box-shadow:0 18px 68px #031c5155;color:#163555;background:white;font:15px/1.5 system-ui';
+    dialog.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between"><strong style="font-size:19px">English tutor</strong><button type="button" aria-label="Close chat" style="background:none;font-size:24px">×</button></div><p data-count></p><div role="log" aria-live="polite" style="max-height:38vh;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap"></div><form><label for="ea-question">Ask about English</label><textarea id="ea-question" rows="3" maxlength="240" required style="box-sizing:border-box;display:block;width:100%;border:1px solid #aac2d5;padding:10px;border-radius:8px;resize:vertical;color:inherit;background:white"></textarea><div role="status" style="padding:7px 0"></div><button style="background:#155ab6;border-radius:10px;color:white;padding:10px 18px">Send message</button></form>';
+    document.body.append(dialog);
+    const field=dialog.querySelector('textarea'),log=dialog.querySelector('[role="log"]'),status=dialog.querySelector('[role="status"]'),send=dialog.querySelector('form button');
+    function paint(){
+      dialog.querySelector('[data-count]').textContent=state.chat_metered?state.text_remaining+' of 20 replies left in this trial':'Ask a question about your English practice.';
+      send.disabled=state.chat_metered && state.text_remaining===0;
+      if(send.disabled)status.textContent='You have used all 20 replies. Exercise checks are still available.';
+    }
+    function line(author,content){
+      const p=document.createElement('p');p.textContent=author+' · '+content;
+      p.style.cssText='padding:10px 12px;border-radius:12px;background:'+(author==='You'?'#eef4ff':'#ecf9f7');
+      log.append(p);log.scrollTop=log.scrollHeight;
+    }
+    dialog.querySelector('button').onclick=()=>dialog.close();
+    dialog.querySelector('form').onsubmit=async e=>{
+      e.preventDefault();
+      const q=field.value.trim();if(!q||send.disabled)return;
+      send.disabled=true;status.textContent='Thinking…';
+      const prompt={role:'user',content:q};
+      try{
+        const {data,error}=await client.functions.invoke('assistant_rest',{body:{action:'chat',messages:[...history.slice(-6),prompt]}});
+        if(error||!data?.text)throw Error('no reply');
+        line('You',q);line('Tutor',data.text);
+        history.push(prompt,{role:'assistant',content:data.text});field.value='';status.textContent='';
+      }catch{status.textContent='Could not get an answer. Please try again.';}
+      try{await reloadRights(true);}catch{}
+      paint();field.focus();
+    };
+    paint();dialog.showModal();field.focus();
+  }
+  function chatButton(){
+    const b=document.createElement('button');b.type='button';b.textContent='AI text chat';
+    b.style.cssText='color:#124e93;background:white;border:1px solid #98bee4;border-radius:10px;padding:9px 14px;cursor:pointer;font:600 14px/1.4 system-ui';
+    b.onclick=openChat;return b;
+  }
   const style = document.createElement('style');
   style.textContent = '#evo-access-summary{box-sizing:border-box;width:min(1060px,calc(100% - 32px));margin:18px auto;padding:18px 22px;border:1px solid #cbdff2;background:#f1f8ff;color:#173451;border-radius:18px;font:15px/1.52 system-ui;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;text-align:left}#evo-access-summary strong{display:block;font-size:18px;margin-bottom:4px}#evo-access-summary p{margin:3px 0;max-width:690px}#evo-access-summary a,#evo-locked-cards a{color:#075aab;text-decoration:underline;font-weight:600}#evo-access-summary .ea-go{display:inline-block;color:#fff;background:#155ab6;border-radius:10px;padding:10px 16px;text-decoration:none}#evo-locked-cards{padding:28px 22px;font:16px/1.6 system-ui;color:#173451;background:#f1f8ff;border-radius:16px}html[data-ee-cards=locked] #cards-app{display:none!important}#quota{display:none!important}';
   (document.head || root).appendChild(style);
@@ -39,6 +81,11 @@
   function render(a) {
     if(!a?.ok)return;
     showCards(a);
+    if((lessons||product)&&a.chat_allowed&&!document.getElementById('ee-chat-open')){
+      const b=chatButton();b.id='ee-chat-open';
+      b.style.cssText+=';position:fixed;right:18px;bottom:86px;z-index:99995;box-shadow:0 3px 15px #233b551c';
+      document.body.append(b);
+    }
     if (!account || !['self_study','student'].includes(a.role))return;
     let box=document.getElementById('evo-access-summary');
     if(!box){
@@ -68,7 +115,10 @@
     }
     nav.style.whiteSpace='pre-wrap';inner.append(nav);
     const cta=document.createElement('a');cta.className='ea-go';cta.href='/pricing';cta.textContent='View plans';
-    box.append(inner,cta);
+    const actions=document.createElement('div');
+    actions.style.cssText='display:flex;align-items:center;gap:10px;flex-wrap:wrap';
+    if(a.chat_allowed)actions.append(chatButton());
+    actions.append(cta);box.append(inner,actions);
   }
   function updateLabels() {
     const msg=document.querySelector('#evc-guest-modal p');
