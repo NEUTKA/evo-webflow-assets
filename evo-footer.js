@@ -121,15 +121,57 @@
     actions.append(cta);box.append(inner,actions);
   }
   function updateLabels() {
+    if(product && state?.ok && !state.cards_access){
+      const guide=document.querySelector('.evo-l1-guide');
+      if(guide && !guide.dataset.freeLesson){
+        guide.dataset.freeLesson='1';
+        guide.querySelector('[data-l1-title]').textContent='Lesson 1 is free. Select any word to translate it.';
+        const steps=guide.querySelector('.evo-l1-steps');
+        if(steps){
+          const link=document.createElement('a');
+          link.href='/pricing';link.textContent='Explore plans for flashcards and AI';
+          link.style.cssText='color:inherit;text-decoration:underline';
+          steps.replaceChildren(link);
+        }
+      }
+      const frame=document.querySelector('iframe.course-frame');
+      if(frame && !frame.dataset.freeLesson){
+        frame.dataset.freeLesson='1';
+        const lockCards=()=>{
+          const doc=frame.contentDocument;
+          if(!doc?.head||doc.getElementById('ee-card-access'))return;
+          const tag=doc.createElement('style');tag.id='ee-card-access';
+          tag.textContent='#course-cards,.course-card-flow{display:none!important}';
+          doc.head.append(tag);
+        };
+        frame.addEventListener('load',lockCards);lockCards();
+      }
+    }
     const msg=document.querySelector('#evc-guest-modal p');
     if(msg?.textContent.includes('3 minutes'))msg.textContent='Confirm your email to try all courses for 3 days, including 5 minutes of voice practice. No card needed.';
     if(path==='/self-study-access'){
       const p=document.querySelector('.evo-launch .evo-hero p');
       if(p?.textContent.includes('15 AI'))p.textContent='Confirm your email to start 72 hours of full access to all courses and the library, with 20 AI chat replies and 5 minutes of voice practice.';
+      if(p?.textContent.includes('The materials library requires separate') && state?.ok){
+        p.textContent=state.library_levels?.length
+          ? 'Your library includes '+state.library_levels.join(' and ')+'. Choose Self-study to open every library level from A1 to C1.'
+          : 'Choose a course for its level or Self-study for the A1–C1 library. Lesson 1 of every course stays free.';
+      }
+      const actions=document.querySelector('.evo-launch .evo-hero .evo-course-actions');
+      if(actions && state?.library_all && !actions.dataset.allLevels){
+        actions.dataset.allLevels='1';
+        const link=document.createElement('a');link.href='/personal-account';
+        link.textContent='Open my account';link.className=actions.querySelector('a')?.className||'';
+        const buy=actions.querySelector('a[href*="evo_product=self-study"]');
+        if(buy){
+          buy.replaceWith(link);
+          if(p)p.textContent='Your account includes the full A1–C1 library.';
+        }else actions.prepend(link);
+      }
     }
     if(product && !viewer) {
       const link=document.querySelector('.evo-course-actions a[href*="/login"]');
-      if(link&&!link.dataset.evoTrial){link.dataset.evoTrial='1';link.textContent='Create a free account · Try all courses for 3 days';}
+      if(link&&!link.dataset.evoTrial){link.dataset.evoTrial='1';link.textContent='Confirm your email for free Lesson 1 · New learners get 3 days of full access';}
     }
     if(path==='/courses-account' && state?.trial_active){
       document.querySelectorAll('#evo-course-account .eca-course').forEach(card=>{
