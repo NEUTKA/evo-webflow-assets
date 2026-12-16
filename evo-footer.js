@@ -1004,7 +1004,7 @@ window.EvoBillingUI = {
         });
     }
 
-    function initClient() {
+    async function initClient() {
         // already created
         if (window.supabaseClient && window.supabaseClient.auth) return window.supabaseClient;
 
@@ -1019,6 +1019,8 @@ window.EvoBillingUI = {
             { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } }
         );
 
+        // Resolve onboarding before the embedded welcome page reads profiles.role.
+        if(window.evoPrepareWorkspace)await window.evoPrepareWorkspace(client);
         // keep BOTH (library + client)
         window.supabaseLib = supabaseLib; // library (createClient)
         window.supabase = client;         // client (auth/from/rpc) — IMPORTANT
@@ -4453,7 +4455,7 @@ function evoAllowStudentApps() {
         try {
             initEvoAnalytics();
             await loadSupabaseLib();
-            initClient();                 // makes window.supabase = client
+            await initClient();           // makes window.supabase = client
 
             const canContinue = await initGlobalAuthGuard();
             if (!canContinue) return;
@@ -4517,21 +4519,67 @@ async function rpc(name,args={}){let {data,error}=await sb.rpc(name,args);if(err
 const choose=async role=>{let d=await rpc('evo_choose_account_type',{_role:role});if(!d?.ok)throw Error();localStorage.removeItem('ewPreference');if(role==='teacher')location.assign('/teacher-dashboard');else if(['/teacher-dashboard','/welcome','/login'].includes(path))location.assign('/personal-account');else location.reload();};
 function roleDialog(){
 const d=make('dialog',null,'ew');d.append(make('h2','How will you use Evo-English?'),make('p','Learn independently or teach up to two students for free. You can manage your role in your account.'));
-let pref=localStorage.getItem('ewPreference');
-d.append(button('I’m learning',()=>choose('self_study'),pref==='teacher'),button('I’m teaching',()=>choose('teacher'),pref!=='teacher'),status());document.body.append(d);d.addEventListener('cancel',e=>e.preventDefault());d.showModal();
+d.append(button('I’m learning',()=>choose('self_study')),button('I’m teaching',()=>choose('teacher'),true),status());document.body.append(d);d.addEventListener('cancel',e=>e.preventDefault());d.showModal();
 }
 if(path==='/login'&&$('#signup')){
 const box=make('div',null,'ms-form-group'),sel=make('select');sel.id='ew-intent';sel.style.cssText='width:100%;padding:12px;border:1px solid #becde3;border-radius:10px;background:white;color:#162d57;font-size:16px';
 sel.append(new Option('Select your role',''),new Option('I’m learning English','self_study'),new Option('I’m a teacher','teacher'));
-sel.value=localStorage.getItem('ewPreference')||'';sel.onchange=()=>localStorage.setItem('ewPreference',sel.value);
-const lab=make('label','Choose your workspace');lab.htmlFor=sel.id;box.append(lab,sel,make('small','Confirm your choice after verifying your email.'));$('#signup').prepend(box);
+const lab=make('label','Choose your workspace');lab.htmlFor=sel.id;box.append(lab,sel,make('small','Your workspace opens after you verify your email.'));$('#signup').prepend(box);
+$('#ms-google-btn')?.addEventListener('click',()=>{
+  sessionStorage.removeItem('ewGoogleChoice');
+  if($('#signup.active')&&sel.value)sessionStorage.setItem('ewGoogleChoice',JSON.stringify({role:sel.value,time:Date.now()}));
+},true);
 }
+function bindSignup(auth){
+  if(path!=='/login'||!auth?.signUp||auth.signUp.ewBound)return;
+  const signUp=auth.signUp.bind(auth);
+  auth.signUp=credentials=>{
+    const choice=$('#ew-intent')?.value;
+    if(!credentials.email||!['teacher','self_study'].includes(choice))return signUp(credentials);
+    const options=credentials.options||{};
+    return signUp({...credentials,options:{...options,data:{...options.data,evo_workspace_preference:choice}}});
+  };
+  auth.signUp.ewBound=true;
+}
+function signupChoice(user){
+  // This is a UI preference only. The authenticated RPC checks eligibility.
+  let role=user?.user_metadata?.evo_workspace_preference;
+  if(user?.app_metadata?.provider==='google'){
+    let google;
+    try{google=JSON.parse(sessionStorage.getItem('ewGoogleChoice'));}catch{}
+    const created=Date.parse(user.created_at);
+    role=google&&created>=google.time-30000&&Date.now()-google.time<900000?google.role:null;
+  }
+  return ['teacher','self_study'].includes(role)?role:null;
+}
+async function applyChoice(client,choice){
+  const {data,error}=await client.rpc('evo_choose_account_type',{_role:choice});
+  if(error||!data?.ok||data.role!==choice)throw error||Error('workspace_unavailable');
+  try{sessionStorage.removeItem('ewGoogleChoice');}catch{}
+}
+if(path==='/welcome'){
+  const loading=make('style','.evp[data-evo-page="welcome"] [data-role-choice]{visibility:hidden}');
+  document.head.append(loading);setTimeout(()=>loading.remove(),8000);
+}
+window.evoPrepareWorkspace=async client=>{
+  if(path==='/login')bindSignup(client.auth);
+  if(path!=='/welcome')return;
+  try{
+    const {data}=await client.auth.getSession();
+    const choice=signupChoice(data.session?.user);
+    if(!choice)return;
+    const {data:account}=await client.rpc('evo_workspace');
+    if(account?.choose)await applyChoice(client,choice);
+  }catch{
+    // The personal account retries after the normal welcome redirect.
+  }
+};
 function modal(title){let d=make('dialog',null,'ew');document.body.append(d);d.append(make('h2',title));d.onclose=()=>d.remove();d.showModal();return d;}
 function order(key,title,price,lang){
 const tr=(a,b,c)=>lang==='ru'?b:lang==='hy'?c:a;
 if(!w?.ok){location.assign('/login?tab=signup&next=%2Fpricing');return;}
 if(w.role!=='teacher'){location.assign('/personal-account#ew-role');return;}
-const d=modal(title+' · '+price+' ֏'),video=key.startsWith('evo_video');
+const d=modal(title+' · '+price.toLocaleString('en-US')+' ֏'),video=key.startsWith('evo_video');
 const pay=async(provider,recurring=false)=>{
 if(d.dataset.busy)return;d.dataset.busy='1';
 try{
@@ -4574,6 +4622,27 @@ if(!w.assigned?.length)return;
 const d=make('details');d.append(make('summary','Assigned library lessons · '+w.assigned.length));
 w.assigned.forEach(url=>{let dest=new URL(url,location.origin);if(!['www.evo-english.com','evo-english.com'].includes(dest.hostname)||dest.protocol!=='https:')return;d.append(link(dest.pathname.split('/').pop().replaceAll('-',' '),dest.href,true));});panel.append(d);
 }
+function starterOffer(){
+  if($('#ew-starter'))return;
+  const d=modal('Grow your classroom');d.id='ew-starter';
+  const title=$('h2',d);title.id='ew-starter-title';d.setAttribute('aria-labelledby',title.id);
+  const card=make('article'),features=make('ul');
+  features.style.cssText='margin:0;padding-left:20px;line-height:1.75';
+  for(const item of ['Up to 5 active students','40 hours of 1:1 video per month','30 minutes of AI voice practice per month','Unlimited AI chat for you','A1–C1 library and personal cards for your students','All integrated courses for you'])features.append(make('li',item));
+  card.append(make('h3','Teacher Starter'),features,make('b','13,900 ֏ / month'));
+  const next=button('Upgrade to Starter',()=>{d.close();order('teacher_starter','Teacher Starter',13900,'en');});
+  d.append(make('p','You’ve reached the free limit of 2 active students.'),card,make('p','Choose a payment method in the next step.'),next,link('Compare plans','/pricing#ew-plans',true),button('Keep free plan',()=>d.close(),true));
+  next.focus();
+}
+async function addStudent(email){
+  try{await rpc('teacher_add_student_by_email',{_email:email});location.reload();}
+  catch(err){
+    if(!String(err.message).includes('teacher_student_limit'))throw err;
+    const latest=await rpc('evo_workspace');
+    if(latest.plan!=='teacher_free')throw err;
+    w=latest;starterOffer();
+  }
+}
 function workspace(){
 const p=make('section',null,'ew');p.id='ew-role';
 if(path==='/personal-account'&&w.role==='self_study'){
@@ -4600,9 +4669,16 @@ for(let [k,url] of Object.entries({A1:'/a1-course-preview',A2:'/a2-course',B1:'/
 let d=make('details');d.append(make('summary','Manage students and assign library lessons'));
 if(active.length<q.seats){
 let email=make('input');email.type='email';email.placeholder='Registered student email';email.setAttribute('aria-label',email.placeholder);
-d.append(email,button('Add student',async()=>{if(!email.value.trim()||!email.reportValidity())return;await rpc('teacher_add_student_by_email',{_email:email.value.trim()});location.reload();}));}
+d.append(email,button('Add student',async()=>{if(!email.value.trim()||!email.reportValidity())return;await addStudent(email.value.trim());}));}
+else if(w.plan==='teacher_free'){
+  p.append(button('Add student',async()=>{
+    w=await rpc('evo_workspace');
+    if(w.plan!=='teacher_free'||(w.students||[]).filter(s=>s.status==='active').length<2){location.reload();return;}
+    starterOffer();
+  }));
+}
 else d.append(make('p','Student limit reached. Remove a student or choose a larger plan.'));
-for(let s of students.filter(s=>s.status==='pending'))d.append(button('Restore '+s.name,async()=>{await rpc('teacher_add_student_by_email',{_email:s.email});location.reload();},true));
+for(let s of students.filter(s=>s.status==='pending'))d.append(button('Restore '+s.name,()=>addStudent(s.email),true));
 if(active.length){
 let who=make('select'),what=make('select'),filter=make('input'),items=[];
 who.setAttribute('aria-label','Student');what.setAttribute('aria-label','Library lesson');filter.placeholder='Filter by level, topic or skill';filter.style.cssText='padding:10px;max-width:100%;border:1px solid #b5c8dc;border-radius:10px';
@@ -4627,11 +4703,28 @@ for(const el of all('meta[content],script[type="application/ld+json"]')){
 const prop=el.tagName==='META'?'content':'textContent';const before=el[prop];const after=before.replace(/19,?900\b/g,m=>m.includes(',')?'24,900':'24900').replace(/14-day free teacher trial|14-day free trial|14-day trial/gi,'free workspace for up to two students').replace(/ before continuing with a paid teacher plan/gi,'').replace(/After the trial,/gi,'From three students,');if(before!==after)el[prop]=after;}
 }
 for(let i=0;i<120;i++){sb=window.supabaseClient||window.supabase;if(sb?.rpc&&sb.auth?.getSession)break;await new Promise(r=>setTimeout(r,100));}
-try{let {data}=await sb.auth.getSession();if(data.session?.user&&!data.session.user.is_anonymous)w=await rpc('evo_workspace');}catch{}
+bindSignup(sb?.auth);
+let user;
+try{let {data}=await sb.auth.getSession();user=data.session?.user;if(user&&!user.is_anonymous)w=await rpc('evo_workspace');}catch{}
 if(['/for-teachers','/pricing'].includes(path)){
 renderPlans();let mo=new MutationObserver(()=>{if(document&&$('.evo-teacher-plans:not([data-ew])'))renderPlans();});mo.observe(document.body,{childList:true,subtree:true});setTimeout(()=>mo.disconnect(),30000);}
 if(!w?.ok)return;
-if(w.choose&&!['/login','/welcome'].includes(path))roleDialog();
+if(w.choose&&!['/login','/welcome'].includes(path)){
+  const choice=signupChoice(user);
+  if(choice){
+    const finish=async()=>{
+      await applyChoice(sb,choice);
+      w.choose=false;
+      if(choice==='teacher')location.replace('/teacher-dashboard');
+    };
+    try{await finish();if(choice==='teacher')return;}
+    catch{
+      const d=modal('Your workspace could not open');
+      d.append(make('p','Your selection is saved. Please try again.'),button('Retry',()=>location.reload()),button('Close',()=>d.close(),true));
+      return;
+    }
+  }else roleDialog();
+}
 if(['/personal-account','/student-dashboard','/teacher-dashboard','/billing'].includes(path))workspace();
 }
 init().catch(()=>console.warn('Workspace unavailable'));
