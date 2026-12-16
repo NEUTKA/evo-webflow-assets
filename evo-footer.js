@@ -22,7 +22,7 @@
     document.body.append(dialog);
     const field=dialog.querySelector('textarea'),log=dialog.querySelector('[role="log"]'),status=dialog.querySelector('[role="status"]'),send=dialog.querySelector('form button');
     function paint(){
-      dialog.querySelector('[data-count]').textContent=state.chat_metered?state.text_remaining+' of 20 replies left in this trial':'Ask a question about your English practice.';
+      dialog.querySelector('[data-count]').textContent=state.chat_metered?state.text_remaining+' of '+(state.text_limit??20)+(state.workspace_chat?' replies left this month':' replies left in this trial'):'Ask a question about your English practice.';
       send.disabled=state.chat_metered && state.text_remaining===0;
       if(send.disabled)status.textContent='You have used all 20 replies. Exercise checks are still available.';
     }
@@ -105,7 +105,7 @@
     const inner=document.createElement('div'), heading=document.createElement('strong'),desc=document.createElement('p');
     heading.textContent=title;desc.textContent=info;inner.append(heading,desc);
     if(a.chat_metered){
-      const remaining=document.createElement('p');remaining.textContent=a.text_remaining+' of 20 AI chat replies left · 5 voice minutes shared across the trial. Writing and speaking checks are unlimited.';inner.append(remaining);
+      const remaining=document.createElement('p');remaining.textContent=a.workspace_chat?a.text_remaining+' AI replies left this month':a.text_remaining+' of 20 AI chat replies left · 5 voice minutes shared across the trial. Writing and speaking checks are unlimited.';inner.append(remaining);
     }
     const nav=document.createElement('p');
     for(const [url,p] of Object.entries(routes)){
@@ -4492,3 +4492,148 @@ function evoAllowStudentApps() {
         boot();
     }
 })();
+
+;/* Evo-English teaching workspaces */
+(function(){
+'use strict';
+const path=location.pathname.replace(/\/+$/,'');
+const $=(s,r=document)=>r.querySelector(s), all=(s,r=document)=>Array.from(r.querySelectorAll(s));
+const make=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e;};
+const css=make('style',`
+.ew{font:500 15px/1.55 Inter,system-ui,sans-serif;color:#172950;background:#fff;text-align:left;box-sizing:border-box;max-width:1150px;margin:22px auto;padding:clamp(16px,3vw,32px);border:1px solid #d4e1f3;border-radius:22px;box-shadow:0 12px 35px #1735670a;overflow-wrap:anywhere}
+.ew *{box-sizing:border-box}.ew h2,.ew h3,.ew p{color:inherit;margin:0 0 10px;line-height:1.4}.ew h2{font-size:24px}.ew h3{font-size:17px}.ew small{font-size:13px;color:#42597e}.ew summary{font-weight:700;cursor:pointer;padding:10px 0}
+.ew .ewgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(208px,100%),1fr));gap:12px;margin:16px 0}
+.ew article{display:flex;flex-direction:column;gap:9px;padding:16px;border:1px solid #d8e4f5;border-radius:16px;background:#f6f9ff;min-width:0}.ew article b{font-size:21px;color:#153eac}.ew article p{margin:0}
+.ew .ewbtn,.ew select,.ew input[type=email]{display:inline-block;border-radius:10px;padding:11px 14px;background:#234cc9;color:#fff!important;font:600 14px/1.4 system-ui;cursor:pointer;text-decoration:none;text-align:center;max-width:100%;margin:3px 5px 3px 0;border:1px solid #234cc9;white-space:normal}
+.ew .ewalt,.ew select,.ew input[type=email]{color:#1941a9!important;background:white}.ew .ewbtn:hover{box-shadow:0 0 0 3px #93bcff}.ew button:disabled{opacity:.55}.ew [role=status]{color:#95400c}.ew label{display:block;line-height:1.5}.ew a{color:#173fa9}
+dialog.ew{position:fixed;inset:0;width:min(460px,94vw);margin:auto;max-height:90vh;overflow:auto}dialog.ew::backdrop{background:#0a1d3f99}
+.ewtop{margin:clamp(90px,10vh,130px) auto 14px;width:94%}.ewtoast{position:fixed;inset:auto 14px 16px auto;z-index:2147483646;padding:12px 18px;background:#142952;color:#fff;max-width:94vw;border-radius:12px;font:600 15px/1.5 system-ui}
+`);document.head.append(css);if(['/pricing','/for-teachers'].includes(path))css.textContent+='.evo-teacher-plans:not([data-ew]){display:none!important}';
+let sb,w;
+const button=(t,fn,alt=false)=>{const e=make('button',t,'ewbtn'+(alt?' ewalt':''));e.type='button';e.onclick=async()=>{e.disabled=true;const status=$('[role=status]',e.closest('.ew')||document);try{if(status)status.textContent='';await fn(e);}catch(err){const msg=String(err.message||err);const label=msg.includes('weekly_assignment')?'Weekly limit reached. You can share 10 new lessons per student each week.':msg.includes('teacher_student_limit')?'All student places are in use. Choose a larger plan.':msg.includes('active_teacher_workspace')?'Keep your teacher workspace until your subscription and active student links end.':msg.includes('pending_payment')?'Check the pending payment in Billing.':msg.includes('linked_student')?'Disconnect from your teacher before changing roles.':msg.includes('renews')?'Manage your active subscription in Billing.':'Could not complete this action. Check your account and try again.';if(status){status.textContent=label;status.scrollIntoView({block:'nearest'});}else alert(label);}finally{e.disabled=false;}};return e;};
+function link(t,url,alt=false){const e=make('a',t,'ewbtn'+(alt?' ewalt':''));e.href=url;return e;}
+const status=()=>{let s=make('p');s.setAttribute('role','status');return s;};
+async function rpc(name,args={}){let {data,error}=await sb.rpc(name,args);if(error)throw error;return data;}
+const choose=async role=>{let d=await rpc('evo_choose_account_type',{_role:role});if(!d?.ok)throw Error();localStorage.removeItem('ewPreference');if(role==='teacher')location.assign('/teacher-dashboard');else if(['/teacher-dashboard','/welcome','/login'].includes(path))location.assign('/personal-account');else location.reload();};
+function roleDialog(){
+const d=make('dialog',null,'ew');d.append(make('h2','How will you use Evo-English?'),make('p','Learn independently or teach up to two students for free. You can manage your role in your account.'));
+let pref=localStorage.getItem('ewPreference');
+d.append(button('I’m learning',()=>choose('self_study'),pref==='teacher'),button('I’m teaching',()=>choose('teacher'),pref!=='teacher'),status());document.body.append(d);d.addEventListener('cancel',e=>e.preventDefault());d.showModal();
+}
+if(path==='/login'&&$('#signup')){
+const box=make('div',null,'ms-form-group'),sel=make('select');sel.id='ew-intent';sel.style.cssText='width:100%;padding:12px;border:1px solid #becde3;border-radius:10px;background:white;color:#162d57;font-size:16px';
+sel.append(new Option('Select your role',''),new Option('I’m learning English','self_study'),new Option('I’m a teacher','teacher'));
+sel.value=localStorage.getItem('ewPreference')||'';sel.onchange=()=>localStorage.setItem('ewPreference',sel.value);
+const lab=make('label','Choose your workspace');lab.htmlFor=sel.id;box.append(lab,sel,make('small','Confirm your choice after verifying your email.'));$('#signup').prepend(box);
+}
+function modal(title){let d=make('dialog',null,'ew');document.body.append(d);d.append(make('h2',title));d.onclose=()=>d.remove();d.showModal();return d;}
+function order(key,title,price,lang){
+const tr=(a,b,c)=>lang==='ru'?b:lang==='hy'?c:a;
+if(!w?.ok){location.assign('/login?tab=signup&next=%2Fpricing');return;}
+if(w.role!=='teacher'){location.assign('/personal-account#ew-role');return;}
+const d=modal(title+' · '+price+' ֏'),video=key.startsWith('evo_video');
+const pay=async(provider,recurring=false)=>{
+if(d.dataset.busy)return;d.dataset.busy='1';
+try{
+const {data,error}=await sb.functions.invoke(recurring?'evo-vtb-subscription-create':'evo-create-one-time-checkout',{body:recurring?{plan_key:key,recurring_consent:true,terms_version:'mir_monthly_amd_v1'}:{provider,plan_key:key}});
+if(error||!data?.ok||Number(data.amount_amd)!==price||!data.checkout_url||new URL(data.checkout_url).protocol!=='https:')throw error||Error();
+location.assign(data.checkout_url);
+}finally{delete d.dataset.busy;}
+};
+d.append(make('p',video?tr('One payment · valid for 90 days','Разовая оплата · срок 90 дней','Մեկ վճարում · 90 օր'):tr('One month without renewal','Один месяц без автопродления','Մեկ ամիս առանց երկարաձգման')),button('ArCa · Visa · Mastercard',()=>pay('fastbank')));
+if(video)d.append(button('MIR',()=>pay('vtb'),true));else{
+let label=make('label'),check=make('input');check.type='checkbox';label.style.marginTop='18px';
+label.append(check,document.createTextNode(' '+tr('I authorise VTB Armenia to save my MIR card binding and charge '+price+' AMD today and monthly after my paid period. I can turn off renewal in Billing.','Разрешаю ВТБ Армения привязать карту «Мир», списать '+price+' ֏ сегодня и затем ежемесячно по окончании оплаченного периода. Автопродление можно отключить в Billing.','Թույլ եմ տալիս ՎՏԲ Հայաստանին կապել իմ MIR քարտը և գանձել '+price+' դրամ այսօր և այնուհետև ամեն ամիս՝ վճարված շրջանի ավարտին։ Ավտոմատ երկարաձգումը կարող եմ անջատել Billing բաժնում։')));
+let mir=button(tr('Subscribe with MIR','Подписаться с «Мир»','Բաժանորդագրվել MIR քարտով'),()=>check.checked&&pay('vtb',true),true);mir.disabled=true;check.onchange=()=>mir.disabled=!check.checked;d.append(label,mir);}
+d.append(status(),button(tr('Cancel','Отмена','Չեղարկել'),()=>d.close(),true));
+}
+const plans=[['Free','0–2',0,16,5,30,0],['Starter','3–5',13900,40,30,null,50],['Pro','6–15',24900,80,60,null,100],['Business','16–30',44900,160,120,null,150]];
+function offers(root,lang){
+const tr=(a,b,c)=>lang==='ru'?b:lang==='hy'?c:a;
+const grid=make('div',null,'ewgrid'),schools=make('div',null,'ewgrid'),section=make('div',null,'ew');
+section.append(make('h2',tr('Teacher plans','Тарифы для преподавателей','Ուսուցիչների սակագներ')),make('p',tr('Start with two students for free. Paid plans include all courses for teachers and the A1–C1 library and personal cards for students. Students buy full courses separately.','До двух учеников бесплатно. На платных тарифах преподавателю доступны все курсы, ученикам — библиотека A1–C1 и личные карточки. Комплексные курсы ученики покупают отдельно.','Մինչև երկու աշակերտ՝ անվճար։ Վճարովի փաթեթներում ուսուցչին հասանելի են բոլոր դասընթացները, իսկ աշակերտներին՝ A1–C1 գրադարանը և անձնական քարտերը։ Աշակերտները դասընթացները գնում են առանձին։')),grid);
+for(let [name,n,price,h,v,c,sc] of plans){
+let a=make('article'),title='Teacher '+name,key='teacher_'+name.toLowerCase();
+a.append(make('h3',title),make('b',price.toLocaleString('en-US')+' ֏ '+tr('/ month','/ мес.','/ ամիս')),make('p',n+tr(' students',' учеников',' աշակերտ')),make('p',h+tr(' h of 1:1 video',' ч видео 1:1',' ժ տեսազանգ 1:1')),make('p',tr('Teacher AI','AI преподавателя','Ուսուցչի AI')+' · '+v+tr(' min',' мин',' րոպե')+' / '+(c||'∞')+tr(' messages',' сообщений',' հաղորդագրություն')),make('small',sc?tr('Each student','Каждому ученику','Ամեն աշակերտին')+' · 10 '+tr('AI min','мин AI','րոպե AI')+' / '+sc+tr(' messages',' сообщений',' հաղորդագրություն'):tr('10 new library lessons per student per week. No student AI included.','10 новых уроков в неделю на ученика. AI для учеников не включён.','Շաբաթական 10 նոր դաս յուրաքանչյուր աշակերտին։ Աշակերտների AI-ն ներառված չէ։')));
+let active=w?.role==='teacher',cta=active&&price?button(tr('Payment options','Способы оплаты','Վճարման եղանակներ'),()=>order(key,title,price,lang)):link(active?tr('Dashboard','Кабинет','Հաշիվ'):tr('Get started','Начать','Սկսել'),active?'/teacher-dashboard':w?.ok?'/personal-account#ew-role':'/login?tab=signup&next=%2Fwelcome');
+cta.style.marginTop='auto';a.append(cta);grid.append(a);}
+section.append(make('small',tr('Video counts everyone connected. One hour with two students uses 90 minutes. Extra hours are valid for 90 days.','Видео учитывает всех участников. Час с двумя учениками расходует 90 минут. Дополнительные часы действуют 90 дней.','Հաշվառվում են բոլոր մասնակիցները։ Երկու աշակերտով մեկ ժամը ծախսում է 90 րոպե։ Լրացուցիչ ժամերը գործում են 90 օր։')));
+for(let [h,p] of [[10,1500],[30,3900],[60,6900]]){
+let t='+'+h+tr(' h',' ч',' ժ')+' · '+p.toLocaleString('en-US')+' ֏';section.append(w?.role==='teacher'?button(t,()=>order('evo_video_pack_'+h,'Video +'+h+' h',p,lang),true):make('p',t));}
+section.append(make('h2',tr('Schools · by request','Школы · по заявке','Դպրոցներ · ըստ հայտի')),schools);
+for(let [name,n,p] of [['School S','≤ 50',69900],['School M','51–100',119900],['School','101–199'],['School L','200+']]){
+let a=make('article');a.append(make('h3',name),make('p',n+tr(' students',' учеников',' աշակերտ')),make('b',p?p.toLocaleString('en-US')+' ֏ '+tr('/ month','/ мес.','/ ամիս'):tr('Custom price','По договорённости','Պայմանագրային')),link(tr('Email a request','Отправить заявку','Ուղարկել հայտ'),'mailto:evoenglish@outlook.com?subject='+encodeURIComponent('Evo-English · '+name+' · '+n),true));schools.append(a);}
+section.append(status());root.replaceChildren(section);
+}
+function mount(panel){
+let main=$('main.main-wrapper')||$('main')||document.body;
+panel.classList.add('ewtop');main.prepend(panel);
+}
+function materials(panel){
+if(!w.assigned?.length)return;
+const d=make('details');d.append(make('summary','Assigned library lessons · '+w.assigned.length));
+w.assigned.forEach(url=>{let dest=new URL(url,location.origin);if(!['www.evo-english.com','evo-english.com'].includes(dest.hostname)||dest.protocol!=='https:')return;d.append(link(dest.pathname.split('/').pop().replaceAll('-',' '),dest.href,true));});panel.append(d);
+}
+function workspace(){
+const p=make('section',null,'ew');p.id='ew-role';
+if(path==='/personal-account'&&w.role==='self_study'){
+p.append(make('h3','Your workspace · Self-study'),make('p','Teach up to two students for free. Your saved work and purchase dates stay on your account.'),button('Switch to teacher',()=>{let d=modal('Open Teacher Free?');d.append(make('p','Your home page will become the teacher dashboard. You can switch back when you have no active students or teacher subscription.'),button('Open teacher dashboard',()=>choose('teacher')),button('Cancel',()=>d.close(),true),status());}),link('Compare teacher plans','/for-teachers#teacher-landing-plans',true));}
+else if(path==='/student-dashboard'||path==='/personal-account'){
+materials(p);if(w.quota?.seconds)p.prepend(make('p','Teacher plan · '+w.quota.left+' AI messages and '+Math.floor(w.quota.balance/60)+' voice minutes left this month'));if(!p.children.length)return;}
+else if(path==='/teacher-dashboard'&&w.role==='teacher'){
+const q=w.quota, students=w.students||[],active=students.filter(s=>s.status==='active'),v=w.video;
+let title=plans.find(a=>'teacher_'+a[0].toLowerCase()===w.plan)?.[0];
+let count=make('p');p.append(make('h2','Teacher '+title+' · '+active.length+' / '+q.seats+' students'),count);
+const tick=(v,q)=>{
+const left=v.base+v.extra,mins=Math.floor(left/120);
+count.textContent='1:1 video · '+Math.floor(mins/60)+' h '+mins%60+' min left (including '+Math.floor(v.extra/120)+' extra min)  ·  AI voice · '+Math.floor(q.balance/60)+' min  ·  AI chat · '+(q.left??'Unlimited');
+if(left<=600||left<=v.included*.2){
+let toast=$('#ew-warning')||make('div',null,'ewtoast');toast.id='ew-warning';toast.setAttribute('role','alert');toast.textContent=(!left?'Video time used up':left<=600?'5 minutes or less left for 1:1 video':left<=v.included*.1?'10% or less video time left':'20% or less video time left')+' · ';toast.append(link('Add time','/pricing#ew-plans',true),button('×',()=>toast.remove(),true));document.body.append(toast);
+}else $('#ew-warning')?.remove();};
+tick(v,q);
+setInterval(async()=>{try{if(!document.hidden){const x=await rpc('evo_workspace');if(x.video)tick(x.video,x.quota);}}catch{}},30000);
+p.append(link('Plans & extra hours','/pricing#ew-plans'),link('Billing','/billing',true));
+if(!active.length&&w.plan==='teacher_free')p.append(button('Switch to Self-study',()=>choose('self_study'),true));
+if(w.plan!=='teacher_free'){
+const links=make('details');links.append(make('summary','Open integrated courses'));
+for(let [k,url] of Object.entries({A1:'/a1-course-preview',A2:'/a2-course',B1:'/b1-course','B1+':'/b1-upper-course',B2:'/b2-pre-advanced-course'}))links.append(link(k,url,true));p.append(links);}
+let d=make('details');d.append(make('summary','Manage students and assign library lessons'));
+if(active.length<q.seats){
+let email=make('input');email.type='email';email.placeholder='Registered student email';email.setAttribute('aria-label',email.placeholder);
+d.append(email,button('Add student',async()=>{if(!email.value.trim()||!email.reportValidity())return;await rpc('teacher_add_student_by_email',{_email:email.value.trim()});location.reload();}));}
+else d.append(make('p','Student limit reached. Remove a student or choose a larger plan.'));
+for(let s of students.filter(s=>s.status==='pending'))d.append(button('Restore '+s.name,async()=>{await rpc('teacher_add_student_by_email',{_email:s.email});location.reload();},true));
+if(active.length){
+let who=make('select'),what=make('select'),filter=make('input'),items=[];
+who.setAttribute('aria-label','Student');what.setAttribute('aria-label','Library lesson');filter.placeholder='Filter by level, topic or skill';filter.style.cssText='padding:10px;max-width:100%;border:1px solid #b5c8dc;border-radius:10px';
+active.forEach(s=>who.append(new Option(s.name,s.id)));
+function list(){let search=filter.value.trim().toLowerCase().split(/\s+/);what.replaceChildren();for(let [level,skill,slug,url] of items){let name=[level,skill,slug.replaceAll('-',' ')].join(' · ');if(search.every(v=>name.toLowerCase().includes(v)))what.append(new Option(name,url));}}
+d.ontoggle=async()=>{if(d.open&&!items.length){try{items=await rpc('evo_teacher_materials');list();}catch{what.replaceChildren(new Option('Reload to try again',''));}}};filter.oninput=list;
+d.append(make('p',w.plan==='teacher_free'?'Up to 10 new lessons per student per week. Previously assigned lessons stay open while linked.':'Share a library lesson with a student.'),who,filter,what,button('Assign lesson',async()=>{if(!what.value)return;await rpc('evo_teacher_materials',{student:who.value,lesson:what.value});location.reload();}));}
+d.append(status());p.append(d);materials(p);css.textContent+=".td-add-student-panel:has(#td-student-email){display:none!important}";
+}else if(path==='/billing'&&w.role==='teacher'){p.append(make('h3','Teacher '+plans.find(a=>'teacher_'+a[0].toLowerCase()===w.plan)?.[0]),link('Teacher plans & video hours','/pricing#ew-plans'));}
+else return;
+mount(p);if(location.hash==='#ew-role')p.scrollIntoView();
+}
+function renderPlans(){
+const roots=all('.evo-teacher-plans');if(!roots.length)return false;
+for(let r of roots){if(r.dataset.ew)continue;r.dataset.ew='1';offers(r,r.lang||'en');}
+if(location.hash==='#ew-plans')roots.find(r=>r.getClientRects().length)?.scrollIntoView();
+return true;
+}
+async function init(){
+if(['/for-teachers','/pricing','/welcome'].includes(path)){
+for(const el of all('meta[content],script[type="application/ld+json"]')){
+const prop=el.tagName==='META'?'content':'textContent';const before=el[prop];const after=before.replace(/19,?900\b/g,m=>m.includes(',')?'24,900':'24900').replace(/14-day free teacher trial|14-day free trial|14-day trial/gi,'free workspace for up to two students').replace(/ before continuing with a paid teacher plan/gi,'').replace(/After the trial,/gi,'From three students,');if(before!==after)el[prop]=after;}
+}
+for(let i=0;i<120;i++){sb=window.supabaseClient||window.supabase;if(sb?.rpc&&sb.auth?.getSession)break;await new Promise(r=>setTimeout(r,100));}
+try{let {data}=await sb.auth.getSession();if(data.session?.user&&!data.session.user.is_anonymous)w=await rpc('evo_workspace');}catch{}
+if(['/for-teachers','/pricing'].includes(path)){
+renderPlans();let mo=new MutationObserver(()=>{if(document&&$('.evo-teacher-plans:not([data-ew])'))renderPlans();});mo.observe(document.body,{childList:true,subtree:true});setTimeout(()=>mo.disconnect(),30000);}
+if(!w?.ok)return;
+if(w.choose&&!['/login','/welcome'].includes(path))roleDialog();
+if(['/personal-account','/student-dashboard','/teacher-dashboard','/billing'].includes(path))workspace();
+}
+init().catch(()=>console.warn('Workspace unavailable'));
+})();
+
