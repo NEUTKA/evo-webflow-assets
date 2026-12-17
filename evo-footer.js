@@ -4643,6 +4643,54 @@ async function addStudent(email){
     w=latest;starterOffer();
   }
 }
+function studentEntry(){
+  const box=make('div',null,'ew-student-entry');
+  box.style.cssText='margin:12px 0;padding:14px;background:#f4f8ff;border:1px solid #d7e3f8;border-radius:14px';
+  const email=make('input'),note=status();
+  email.type='email';email.required=true;email.placeholder='Student email address';
+  email.autocomplete='off';email.setAttribute('aria-label',email.placeholder);
+  email.style.width='min(100%, 310px)';
+  const full=w.plan==='teacher_free'&&(w.students||[]).filter(s=>s.status==='active').length>=2;
+  const submit=button('Add student',async()=>{
+    note.textContent='';
+    if(full){
+      const latest=await rpc('evo_workspace');
+      if(latest.plan!=='teacher_free'||(latest.students||[]).filter(s=>s.status==='active').length<2){location.reload();return;}
+      starterOffer();return;
+    }
+    email.value=email.value.trim();
+    if(!email.reportValidity())return;
+    try{await addStudent(email.value);}
+    catch(err){
+      const msg=String(err.message);
+      note.textContent=/teacher_student_limit/.test(msg)?'All places are in use. Choose a larger plan.':
+        /your own account/.test(msg)?'Enter your student’s email, not your own.':
+        /Teacher accounts/.test(msg)?'This email belongs to a teacher. Enter a student’s email.':
+        /registered user|confirmed_learner/.test(msg)?'Ask the student to sign up and confirm this email first.':
+        'Could not add this student. Check the address and try again.';
+    }
+  });
+  email.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();submit.click();}});
+  box.append(make('h3','Add a student'));
+  if(!full)box.append(email);
+  box.append(submit,make('div',full?'Both free places are in use.':'Use the email the student confirmed on Evo-English.'),note);
+  return box;
+}
+function restoreStudentsPanel(){
+  const root=$('#teacher-dashboard-app');
+  if(!root)return;
+  function refresh(){
+    const original=$('.td-add-student-panel',root);
+    if(!original||original.dataset.ewReady)return;
+    const entry=studentEntry();
+    original.dataset.ewReady='1';
+    original.classList.add('ew');
+    original.style.cssText='display:block;width:100%;padding:0;margin:0 auto 16px';
+    original.replaceChildren(entry);
+  }
+  refresh();
+  new MutationObserver(refresh).observe(root,{childList:true,subtree:true});
+}
 function workspace(){
 const p=make('section',null,'ew');p.id='ew-role';
 if(path==='/personal-account'&&w.role==='self_study'){
@@ -4661,23 +4709,13 @@ let toast=$('#ew-warning')||make('div',null,'ewtoast');toast.id='ew-warning';toa
 }else $('#ew-warning')?.remove();};
 tick(v,q);
 setInterval(async()=>{try{if(!document.hidden){const x=await rpc('evo_workspace');if(x.video)tick(x.video,x.quota);}}catch{}},30000);
-p.append(link('Plans & extra hours','/pricing#ew-plans'),link('Billing','/billing',true));
+p.append(studentEntry(),link('Plans & extra hours','/pricing#ew-plans'),link('Billing','/billing',true));
+restoreStudentsPanel();
 if(!active.length&&w.plan==='teacher_free')p.append(button('Switch to Self-study',()=>choose('self_study'),true));
 if(w.plan!=='teacher_free'){
 const links=make('details');links.append(make('summary','Open integrated courses'));
 for(let [k,url] of Object.entries({A1:'/a1-course-preview',A2:'/a2-course',B1:'/b1-course','B1+':'/b1-upper-course',B2:'/b2-pre-advanced-course'}))links.append(link(k,url,true));p.append(links);}
 let d=make('details');d.append(make('summary','Manage students and assign library lessons'));
-if(active.length<q.seats){
-let email=make('input');email.type='email';email.placeholder='Registered student email';email.setAttribute('aria-label',email.placeholder);
-d.append(email,button('Add student',async()=>{if(!email.value.trim()||!email.reportValidity())return;await addStudent(email.value.trim());}));}
-else if(w.plan==='teacher_free'){
-  p.append(button('Add student',async()=>{
-    w=await rpc('evo_workspace');
-    if(w.plan!=='teacher_free'||(w.students||[]).filter(s=>s.status==='active').length<2){location.reload();return;}
-    starterOffer();
-  }));
-}
-else d.append(make('p','Student limit reached. Remove a student or choose a larger plan.'));
 for(let s of students.filter(s=>s.status==='pending'))d.append(button('Restore '+s.name,()=>addStudent(s.email),true));
 if(active.length){
 let who=make('select'),what=make('select'),filter=make('input'),items=[];
@@ -4686,7 +4724,7 @@ active.forEach(s=>who.append(new Option(s.name,s.id)));
 function list(){let search=filter.value.trim().toLowerCase().split(/\s+/);what.replaceChildren();for(let [level,skill,slug,url] of items){let name=[level,skill,slug.replaceAll('-',' ')].join(' · ');if(search.every(v=>name.toLowerCase().includes(v)))what.append(new Option(name,url));}}
 d.ontoggle=async()=>{if(d.open&&!items.length){try{items=await rpc('evo_teacher_materials');list();}catch{what.replaceChildren(new Option('Reload to try again',''));}}};filter.oninput=list;
 d.append(make('p',w.plan==='teacher_free'?'Up to 10 new lessons per student per week. Previously assigned lessons stay open while linked.':'Share a library lesson with a student.'),who,filter,what,button('Assign lesson',async()=>{if(!what.value)return;await rpc('evo_teacher_materials',{student:who.value,lesson:what.value});location.reload();}));}
-d.append(status());p.append(d);materials(p);css.textContent+=".td-add-student-panel:has(#td-student-email){display:none!important}";
+d.append(status());if(students.length)p.append(d);materials(p);
 }else if(path==='/billing'&&w.role==='teacher'){p.append(make('h3','Teacher '+plans.find(a=>'teacher_'+a[0].toLowerCase()===w.plan)?.[0]),link('Teacher plans & video hours','/pricing#ew-plans'));}
 else return;
 mount(p);if(location.hash==='#ew-role')p.scrollIntoView();
