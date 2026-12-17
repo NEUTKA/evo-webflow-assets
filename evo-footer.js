@@ -55,6 +55,7 @@
   }
   const style = document.createElement('style');
   style.textContent = '#evo-access-summary{box-sizing:border-box;width:min(1060px,calc(100% - 32px));margin:18px auto;padding:18px 22px;border:1px solid #cbdff2;background:#f1f8ff;color:#173451;border-radius:18px;font:15px/1.52 system-ui;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;text-align:left}#evo-access-summary strong{display:block;font-size:18px;margin-bottom:4px}#evo-access-summary p{margin:3px 0;max-width:690px}#evo-access-summary a,#evo-locked-cards a{color:#075aab;text-decoration:underline;font-weight:600}#evo-access-summary .ea-go{display:inline-block;color:#fff;background:#155ab6;border-radius:10px;padding:10px 16px;text-decoration:none}#evo-locked-cards{padding:28px 22px;font:16px/1.6 system-ui;color:#173451;background:#f1f8ff;border-radius:16px}html[data-ee-cards=locked] #cards-app{display:none!important}#quota{display:none!important}';
+  style.textContent += '.div-block-202:has(#evo-locked-cards),.div-block-202>.w-embed:has(#evo-locked-cards){width:100%;max-width:100%;margin-inline:auto;box-sizing:border-box;justify-content:center}#evo-locked-cards{width:min(1060px,calc(100% - 32px));margin:22px auto;box-sizing:border-box;text-align:center;border:1px solid #cbdff2;padding:clamp(18px,4vw,32px)}#evo-locked-cards strong{display:block;font-size:18px}#evo-locked-cards p{margin:8px auto 12px;max-width:680px;text-align:center}#evo-locked-cards a{display:inline-block;margin:4px 8px}';
   (document.head || root).appendChild(style);
   const date = v => new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(new Date(v));
   const scope = a => JSON.stringify([a?.library_levels, a?.cards_access, a?.trial_active, a?.purchased_courses?.map(c=>[c.product,c.ends_at,c.trial])]);
@@ -4634,8 +4635,62 @@ function starterOffer(){
   d.append(make('p','You’ve reached the free limit of 2 active students.'),card,make('p','Choose a payment method in the next step.'),next,link('Compare plans','/pricing#ew-plans',true),button('Keep free plan',()=>d.close(),true));
   next.focus();
 }
+let lastInvites,loadingInvites=false;
+async function refreshInvites(){
+  if(loadingInvites||document.hidden)return;
+  loadingInvites=true;
+  try{
+    const items=await rpc('evo_teacher_invitations');
+    if(!Array.isArray(items))return;
+    const key=JSON.stringify(items);
+    if(key===lastInvites)return;
+    const old=$('#ew-invitations');
+    const outgoing=w.role==='teacher';
+    if(old&&outgoing){
+      const fresh=await rpc('evo_workspace');
+      const active=x=>(x.students||[]).filter(s=>s.status==='active').map(s=>s.id).sort().join(',');
+      if(active(fresh)!==active(w)){location.reload();return;}
+    }
+    lastInvites=key;
+    old?.remove();
+    if(!items.length){$('#ew-role')?.classList.add('ewtop');return;}
+    const panel=make('section',null,'ew');panel.id='ew-invitations';
+    panel.append(make('h2',outgoing?'Waiting for student confirmation':'Teacher invitations'));
+    panel.append(make('p',outgoing?'Students can accept in their personal account. Pending invitations do not use a student place.':'Only accept a teacher you recognise. Accepting connects your accounts so the teacher can assign lessons and review your work.'));
+    for(const item of items){
+      const card=make('article');card.style.marginTop='10px';
+      const row=make('div'),note=status();
+      card.append(make('h3',item.outgoing?item.email:(item.teacher||'Teacher')+' · '+item.email));
+      const action=(label,kind,alt)=>button(label,async()=>{
+        const controls=all('button',row);controls.forEach(b=>b.disabled=true);
+        try{
+          const result=await rpc('evo_teacher_invitation_reply',{invitation:item.id,action:kind});
+          if(!result?.ok)throw Error('invitation_unavailable');
+          if(kind==='accept'){location.replace('/student-dashboard');return;}
+          card.remove();if(!panel.querySelector('article')){panel.remove();$('#ew-role')?.classList.add('ewtop');}
+        }catch(e){
+          const msg=String(e.message);
+          note.textContent=msg.includes('teacher_student_limit')?'Your teacher has no free places. Ask them to make a place available, then try again.':msg.includes('invitation_unavailable')?'This invitation is no longer available.':msg.includes('learner_required')?'Switch to a learner account first.':'Could not save your choice. Please try again.';
+        }finally{controls.forEach(b=>b.disabled=false);}
+      },alt);
+      if(item.outgoing)row.append(action('Cancel invitation','cancel',true));
+      else row.append(action('Accept teacher','accept'),action('Decline','decline',true));
+      card.append(row,note);panel.append(card);
+    }
+    if(outgoing&&$('#ew-role'))$('#ew-role').after(panel);
+    else{
+      mount(panel);
+      $('#ew-role')?.classList.remove('ewtop');
+    }
+  }finally{loadingInvites=false;}
+}
 async function addStudent(email){
-  try{await rpc('teacher_add_student_by_email',{_email:email});location.reload();}
+  try{
+    const result=await rpc('teacher_add_student_by_email',{_email:email});
+    if(result?.status!=='pending'){location.reload();return;}
+    await refreshInvites().catch(()=>{});
+    return true;
+  }
   catch(err){
     if(!String(err.message).includes('teacher_student_limit'))throw err;
     const latest=await rpc('evo_workspace');
@@ -4660,10 +4715,14 @@ function studentEntry(){
     }
     email.value=email.value.trim();
     if(!email.reportValidity())return;
-    try{await addStudent(email.value);}
+    try{if(await addStudent(email.value)){
+      email.value='';note.style.color='#166341';
+      note.textContent='Invitation pending. The student must accept it in their personal account.';
+    }}
     catch(err){
       const msg=String(err.message);
-      note.textContent=/teacher_student_limit/.test(msg)?'All places are in use. Choose a larger plan.':
+      note.style.color='';
+      note.textContent=/student_already_linked/.test(msg)?'This student is already connected.':/teacher_student_limit/.test(msg)?'All places are in use. Choose a larger plan.':
         /your own account/.test(msg)?'Enter your student’s email, not your own.':
         /Teacher accounts/.test(msg)?'This email belongs to a teacher. Enter a student’s email.':
         /registered user|confirmed_learner/.test(msg)?'Ask the student to sign up and confirm this email first.':
@@ -4673,7 +4732,7 @@ function studentEntry(){
   email.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();submit.click();}});
   box.append(make('h3','Add a student'));
   if(!full)box.append(email);
-  box.append(submit,make('div',full?'Both free places are in use.':'Use the email the student confirmed on Evo-English.'),note);
+  box.append(submit,make('div',full?'Both free places are in use.':'Enter a confirmed student email. The student must accept your invitation in their account.'),note);
   return box;
 }
 function restoreStudentsPanel(){
@@ -4716,7 +4775,7 @@ if(w.plan!=='teacher_free'){
 const links=make('details');links.append(make('summary','Open integrated courses'));
 for(let [k,url] of Object.entries({A1:'/a1-course-preview',A2:'/a2-course',B1:'/b1-course','B1+':'/b1-upper-course',B2:'/b2-pre-advanced-course'}))links.append(link(k,url,true));p.append(links);}
 let d=make('details');d.append(make('summary','Manage students and assign library lessons'));
-for(let s of students.filter(s=>s.status==='pending'))d.append(button('Restore '+s.name,()=>addStudent(s.email),true));
+for(let s of students.filter(s=>s.status==='pending'))d.append(button('Invite again · '+s.name,()=>addStudent(s.email),true));
 if(active.length){
 let who=make('select'),what=make('select'),filter=make('input'),items=[];
 who.setAttribute('aria-label','Student');what.setAttribute('aria-label','Library lesson');filter.placeholder='Filter by level, topic or skill';filter.style.cssText='padding:10px;max-width:100%;border:1px solid #b5c8dc;border-radius:10px';
@@ -4764,6 +4823,10 @@ if(w.choose&&!['/login','/welcome'].includes(path)){
   }else roleDialog();
 }
 if(['/personal-account','/student-dashboard','/teacher-dashboard','/billing'].includes(path))workspace();
+if(['/personal-account','/student-dashboard','/teacher-dashboard'].includes(path)){
+  const check=()=>refreshInvites().catch(()=>{});
+  check();setInterval(check,20000);window.addEventListener('focus',check);document.addEventListener('visibilitychange',check);
+}
 }
 init().catch(()=>console.warn('Workspace unavailable'));
 })();
