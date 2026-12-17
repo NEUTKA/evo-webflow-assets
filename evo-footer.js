@@ -58,7 +58,7 @@
   style.textContent += '.div-block-202:has(#evo-locked-cards),.div-block-202>.w-embed:has(#evo-locked-cards){width:100%;max-width:100%;margin-inline:auto;box-sizing:border-box;justify-content:center}#evo-locked-cards{width:min(1060px,calc(100% - 32px));margin:22px auto;box-sizing:border-box;text-align:center;border:1px solid #cbdff2;padding:clamp(18px,4vw,32px)}#evo-locked-cards strong{display:block;font-size:18px}#evo-locked-cards p{margin:8px auto 12px;max-width:680px;text-align:center}#evo-locked-cards a{display:inline-block;margin:4px 8px}';
   (document.head || root).appendChild(style);
   const date = v => new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(new Date(v));
-  const scope = a => JSON.stringify([a?.library_levels, a?.cards_access, a?.trial_active, a?.purchased_courses?.map(c=>[c.product,c.ends_at,c.trial])]);
+  const scope = a => JSON.stringify([a?.role,a?.has_active_teacher,a?.library_levels, a?.cards_access, a?.trial_active, a?.purchased_courses?.map(c=>[c.product,c.ends_at,c.trial])]);
   function schedule(a) {
     clearTimeout(timer);
     if (!a?.next_check_at || !a?.server_now) return;
@@ -69,11 +69,34 @@
     const slug = document.querySelector('meta[name="evo-tracking-slug"]')?.content || null;
     return sb.rpc('evo_lesson_access', {p_path:path,p_slug:slug});
   }
+  const personalPage=path==='/personal-account', studentPage=path==='/student-dashboard';
+  // Hold only the personal vocabulary widget. Assigned cards have their own access rules.
+  const vocab=studentPage?document.querySelector('[data-evo-my-vocab]'):null;
+  if(vocab)vocab.removeAttribute('data-evo-my-vocab');
+  let cardsReady=false,waitingPersonal=false;
+  if(personalPage){
+    style.textContent+='html:not([data-ee-linked="yes"]) .mode-card:has(a[href="/student-dashboard"]){display:none!important}';
+    window.addEventListener('evo:personal-ready',e=>{
+      if(!cardsReady){waitingPersonal=true;e.stopImmediatePropagation();}
+    },true);
+  }
   function showCards(a) {
-    if(path!=='/personal-account')return;
-    root.dataset.eeCards=a?.cards_access?'open':'locked';
-    const el=document.getElementById('cards-app');
-    if(!el || a?.cards_access || document.getElementById('evo-locked-cards'))return;
+    if(!personalPage&&!studentPage)return;
+    const linked=a?.role==='student'&&a.has_active_teacher===true;
+    root.dataset.eeLinked=linked?'yes':'no';
+    const allowed=a?.cards_access===true&&(!studentPage||linked);
+    root.dataset.eeCards=allowed?'open':'locked';
+    const el=studentPage?vocab:document.getElementById('cards-app');
+    if(!el)return;
+    if(allowed){
+      document.getElementById('evo-locked-cards')?.remove();
+      if(vocab){vocab.hidden=false;vocab.setAttribute('data-evo-my-vocab','');}
+      cardsReady=true;
+      if(waitingPersonal){waitingPersonal=false;window.dispatchEvent(new CustomEvent('evo:personal-ready'));}
+      return;
+    }
+    if(vocab)vocab.hidden=true;
+    if(document.getElementById('evo-locked-cards'))return;
     const info=document.createElement('section');
     info.id='evo-locked-cards';
     info.innerHTML='<strong>Your vocabulary is saved</strong><p>Choose a course or Self-study to create and practise cards. You can still read books and use the dictionary for free.</p><a href="/pricing">Explore plans</a> &nbsp; <a href="/dictionary">Open dictionary</a>';
@@ -237,7 +260,7 @@
       }catch{window.alert('We could not check your access. Please try again.');}
     },true);
   }
-  window.EvoLearningAccess={lessons,checkLesson,mount};
+  window.EvoLearningAccess={lessons,checkLesson,mount,showCards};
 })();
 
 /* Lesson-only context. No account screens, arbitrary form values or answer keys. */
@@ -861,8 +884,14 @@
       if(access.reason==='profile_not_ready')redirect('/welcome');
       redirect('/login');
     }
-    const canOpenStudentMode=studentPage && ['student','self_study'].includes(access.role);
-    if(canOpenStudentMode && latest && latest.has_access!==access.has_access){
+    const canOpenStudentMode=studentPage && access.role==='student' && access.has_active_teacher===true;
+    if(studentPage&&!canOpenStudentMode){
+      if(access.role==='teacher')redirect('/teacher-dashboard');
+      try{localStorage.setItem('evo.account.home','/personal-account');}catch{}
+      redirect('/personal-account?workspace=self-study');
+    }
+    if(canOpenStudentMode)window.EvoLearningAccess.showCards(access);
+    if(canOpenStudentMode && latest && (latest.has_access!==access.has_access||latest.cards_access!==access.cards_access)){
       if(!access.has_access)window.dispatchEvent(new CustomEvent('evo:access-denied'));
       location.reload();
     }
@@ -894,7 +923,11 @@
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',removeSelfDeletionControls,{once:true});
   else removeSelfDeletionControls();
   if(dashboardPage) {
-    setInterval(()=>{if(!document.hidden)ensure(null,true).catch(()=>{});},60000);
+    setInterval(()=>{if(!document.hidden)ensure(null,true).catch(()=>{});},studentPage?15000:60000);
+    if(studentPage){
+      document.addEventListener('visibilitychange',()=>{if(!document.hidden)ensure(null,true).catch(()=>{});});
+      window.addEventListener('pageshow',e=>{if(e.persisted)ensure(null,true).catch(()=>{});});
+    }
     window.addEventListener('focus',()=>ensure(null,true).catch(()=>{}));
   }
 })();
@@ -1849,14 +1882,13 @@ function evoAllowStudentApps() {
                 evoAllowTeacherApps();
             }
 
-            // Student mode is available to verified student and self-study accounts.
+            // The access RPC also checks that at least one active teacher remains.
           if (path.indexOf('/student-dashboard') === 0) {
-    const hasStudentAccess =
-        role === 'student' ||
-        role === 'self_study';
+    const hasStudentAccess = window.EvoDashboardAccess.current?.role==='student' &&
+        window.EvoDashboardAccess.current?.has_active_teacher===true;
 
     if (!hasStudentAccess) {
-        evoRedirectTo(EVO_ROLE_HOME[role] || '/welcome');
+        evoRedirectTo(role==='teacher'?'/teacher-dashboard':'/personal-account?workspace=self-study');
         return false;
     }
         evoAllowStudentApps();
@@ -1959,10 +1991,8 @@ function evoAllowStudentApps() {
                     if (path.indexOf('/personal-account') === 0) return '/personal-account';
 
                     const remembered = getRememberedAccountHome();
-                    if (
-                        remembered === '/personal-account' ||
-                        remembered === '/student-dashboard'
-                    ) {
+                    if (remembered === '/personal-account' ||
+                        (remembered === '/student-dashboard' && latestRole==='student')) {
                         return remembered;
                     }
 
@@ -4755,6 +4785,7 @@ const p=make('section',null,'ew');p.id='ew-role';
 if(path==='/personal-account'&&w.role==='self_study'){
 p.append(make('h3','Your workspace · Self-study'),make('p','Teach up to two students for free. Your saved work and purchase dates stay on your account.'),button('Switch to teacher',()=>{let d=modal('Open Teacher Free?');d.append(make('p','Your home page will become the teacher dashboard. You can switch back when you have no active students or teacher subscription.'),button('Open teacher dashboard',()=>choose('teacher')),button('Cancel',()=>d.close(),true),status());}),link('Compare teacher plans','/for-teachers#teacher-landing-plans',true));}
 else if(path==='/student-dashboard'||path==='/personal-account'){
+if(path==='/student-dashboard'&&w.role==='student')p.append(link('Self-study','/personal-account?workspace=self-study',true));
 materials(p);if(w.quota?.seconds)p.prepend(make('p','Teacher plan · '+w.quota.left+' AI messages and '+Math.floor(w.quota.balance/60)+' voice minutes left this month'));if(!p.children.length)return;}
 else if(path==='/teacher-dashboard'&&w.role==='teacher'){
 const q=w.quota, students=w.students||[],active=students.filter(s=>s.status==='active'),v=w.video;
